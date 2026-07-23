@@ -1,0 +1,30 @@
+---
+# Pre-uninstall validation and preparation tasks
+- name: Check if VOIP Docker stack exists
+  shell: "docker stack ls --format '{{ docker_format }}' | grep -w voip"
+  vars:
+    docker_format: "{{.Name}}"
+  register: voip_stack_exists
+  changed_when: false
+  failed_when: false
+
+- name: Check if RTPEngine service exists
+  systemd:
+    name: rtpengine
+  register: rtpengine_service_status
+  failed_when: false
+
+- name: Display current installation status
+  debug:
+    msg:
+      - "VOIP Docker Stack: {{ 'Found' if voip_stack_exists.rc == 0 else 'Not Found' }}"
+      - "RTPEngine Service: {{ 'Found' if rtpengine_service_status.status is defined else 'Not Found' }}"
+      - "Proceeding with cleanup of found components..."
+
+- name: Stop RTPEngine service if running
+  systemd:
+    name: rtpengine
+    state: stopped
+    enabled: no
+  when: rtpengine_service_status.status is defined
+  ignore_errors: true

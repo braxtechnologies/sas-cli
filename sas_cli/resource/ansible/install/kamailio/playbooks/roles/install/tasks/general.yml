@@ -1,0 +1,97 @@
+---
+# General VOIP setup tasks (Kamailio, PostgreSQL, Docker services)
+- name: Check /opt/sas/voip directory
+  file:
+    path: "{{ item }}"
+    state: directory
+    mode: 0777
+    owner: sas
+    group: sas
+  loop:
+    - /var/log/sas/kamailio
+    - /opt/sas/voip/backups/postgresql
+    - /opt/sas/voip/postgresql
+    - /opt/sas/deploy/rtpengine
+
+- name: touch /var/log/sas/kamailio/kamailio.log file
+  file:
+    path: /var/log/sas/kamailio/kamailio.log
+    state: touch
+    mode: 0777
+    owner: sas
+    group: sas
+    modification_time: preserve
+    access_time: preserve
+
+- name: Copy templates to tmp folder
+  ansible.builtin.template:
+    src: "{{ item }}"
+    dest: "/opt/sas/deploy/{{ item }}"
+    owner: sas
+    group: sas
+    mode: '0644'
+  loop:
+    - kamailio.sql
+    - docker-stack-voip.yml
+    - primaryPassword
+  no_log: "{{ not sas_debug_mode | default(false) }}"
+
+- name: List existing Docker configs
+  ansible.builtin.shell: "docker config ls --format {% raw %}'{{.Name}}'{% endraw %}"
+  register: existing_configs
+  changed_when: false
+
+- name: Create config for VOIP - kamailio.sql
+  community.docker.docker_config:
+    name: "kamailio.sql-{{ SAS_VERSION }}"
+    data_src: /opt/sas/deploy/kamailio.sql
+    state: present
+  when: "'kamailio.sql-' + SAS_VERSION not in existing_configs.stdout_lines"
+
+- name: Pull an image for Voip
+  community.docker.docker_image:
+    name: "{{ item }}"
+    source: pull
+    pull:
+      platform: amd64
+  loop:
+    - "postgres:{{ KAMAILIO_DATABASE_VERSION }}"
+    - "{{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/kamailio:{{ KAMAILIO_VERSION }}"
+
+- name: List existing Docker secrets
+  ansible.builtin.shell: "docker secret ls --format {% raw %}'{{.Name}}'{% endraw %}"
+  register: existing_secrets
+  changed_when: false
+
+- name: Create VOIP primary internal Secret
+  community.docker.docker_secret:
+    name: "primary-password-{{ SECRET_VERSION }}"
+    data_src: /opt/sas/deploy/primaryPassword
+    state: present
+  when: "'primary-password-' + SECRET_VERSION not in existing_secrets.stdout_lines"
+
+- name: Deploy Voip Stack
+  community.docker.docker_stack:
+    state: present
+    name: voip
+    compose:
+      - /opt/sas/deploy/docker-stack-voip.yml
+    with_registry_auth: yes
+    resolve_image: changed
+    prune: true
+
+- name: Remove temporary files
+  ansible.builtin.file:
+    path: "/opt/sas/deploy/{{ item }}"
+    state: absent
+  loop:
+    - kamailio.sql
+    - docker-stack-voip.yml
+    - primaryPassword
+
+- name: Ensure a job voip_pg_backup runs at 23:00 exists. Creates an entry like "00 23 * * * docker service update --with-registry-auth --force -d voip_pg_backup"
+  ansible.builtin.cron:
+    name: "manager voip_pg_backup"
+    minute: "00"
+    hour: "23"
+    job: "docker service update --with-registry-auth --force -d voip_pg_backup"

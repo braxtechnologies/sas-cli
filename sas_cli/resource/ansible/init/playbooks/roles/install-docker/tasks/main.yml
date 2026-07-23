@@ -1,0 +1,109 @@
+- name: Install Zip
+  ansible.builtin.package:
+    name: "zip"
+    state: present
+
+- name: Copy Temp Script
+  copy:
+    src: "needToInstall.sh"
+    dest: /tmp/temp.sh
+    mode: 0755
+
+- name: Check Docker installed
+  ansible.builtin.shell: /tmp/temp.sh "{{ DOCKER_VERSION }}"
+  register: run_docker_task
+  ignore_errors: true
+
+- name: Copy Install script
+  copy:
+    src: "docker.sh"
+    dest: /tmp/docker.sh
+    mode: 0755
+  when: run_docker_task.rc == 0
+
+- name: Install | Update docker
+  ansible.builtin.shell:
+    cmd: export VERSION="{{ DOCKER_VERSION }}" && export DOWNLOAD_URL=https://download.docker.com && /tmp/docker.sh
+    chdir: /tmp/
+  when: run_docker_task.rc == 0
+
+- name: Enable docker service
+  ansible.builtin.systemd_service:
+    name: docker
+    enabled: yes
+    masked: no
+
+- name: Create a directory if it does not exist
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: '0755'
+  loop:
+    - /etc/docker/
+    - /lib/systemd/system/docker.service.d
+
+- name: copy daemon.json docker configuration file
+  copy:
+    src: "daemon.json"
+    dest: /etc/docker/daemon.json
+    mode: 0755
+
+- name: copy 10-exec_start.conf file to /lib/systemd/system/docker.service.d/ folder
+  copy:
+    src: "10-exec_start.conf"
+    dest: /lib/systemd/system/docker.service.d/10-exec_start.conf
+    mode: 0755
+
+- name: Set Primary DNS for docker service
+  replace:
+    path: /etc/docker/daemon.json
+    regexp: 'PLACEHOLDER_PRIMARY_DNS'
+    replace: "{{ PRIMARY_DNS }}"
+
+- name: Set Secondary DNS for docker service
+  replace:
+    path: /etc/docker/daemon.json
+    regexp: 'PLACEHOLDER_SECONDARY_DNS'
+    replace: "{{ SECONDARY_DNS }}"
+
+- name: Just force systemd to reread configs
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+
+- name: Restart docker service
+  ansible.builtin.systemd_service:
+    state: restarted
+    name: docker
+
+- name: Adding user to Docker group
+  ansible.builtin.user:
+    name: "{{ DOCKER_USER }}"
+    groups: docker
+    append: yes
+
+- name: Install docker-compose
+  get_url:
+    url: "https://github.com/docker/compose/releases/download/v{{ COMPOSE_VERSION }}/docker-compose-Linux-x86_64"
+    dest: /usr/local/bin/docker-compose
+    owner: root
+    mode: 0755
+
+- name: Log into private registry and force re-authorization
+  docker_login:
+    registry: "{{ REGISTRY_DOMAIN }}"
+    username: "{{ REGISTRY_USER }}"
+    password: "{{ REGISTRY_PASSWORD }}"
+    docker_host: "unix:///var/run/docker.sock"
+    reauthorize: yes
+    debug: yes
+  no_log: "{{ not sas_debug_mode | default(false) }}"
+
+- name: Init a new swarm
+  community.docker.docker_swarm:
+    state: present
+    advertise_addr: "{{ ansible_default_ipv4.address }}"
+    default_addr_pool: 10.20.0.0/16
+    subnet_size: 24
+    debug: yes
+    docker_host: "unix:///var/run/docker.sock"
+    task_history_retention_limit: 7

@@ -1,0 +1,41 @@
+---
+# RTPEngine-specific variables
+rtpengine:
+  # Service configuration
+  service_name: rtpengine
+  config_path: /etc/sas/rtpengine.conf
+  cleanup_script_path: /usr/local/bin/cleanup-iptables-rtpengine.sh
+
+  # Port ranges for RTP traffic
+  rtp_port_min: 10000
+  rtp_port_max: 10300
+
+  # Cron job configuration
+  cleanup_interval: "*/5"  # Every 5 minutes
+
+  # Package names by distribution
+  packages:
+    debian: rtpengine
+    ubuntu_ppa: ngcp-rtpengine
+    ubuntu_official: rtpengine
+    mint_ppa: ngcp-rtpengine
+    mint_official: rtpengine
+
+  # Service file paths by distribution
+  service_files:
+    debian: /lib/systemd/system/rtpengine.service
+    ubuntu_ppa: /lib/systemd/system/ngcp-rtpengine-daemon.service
+    ubuntu_official: /lib/systemd/system/rtpengine.service
+    mint_ppa: /lib/systemd/system/ngcp-rtpengine-daemon.service
+    mint_official: /lib/systemd/system/rtpengine.service
+
+# Version thresholds for PPA vs Official repo usage
+version_thresholds:
+  ubuntu:
+    ppa_max_version: "24.04"  # Use PPA for versions below 24.04
+  mint:
+    ppa_max_major_version: 22  # Use PPA for major versions below 22
+
+# PPA configuration
+ppa:
+  repository: "ppa:davidlublink/rtpengine"

@@ -1,0 +1,243 @@
+- name: Ensure a job  openfire_backup runs at 23:10 exists. Creates an entry like "10 23 * * * docker service update --with-registry-auth --force -d openfire_backup"
+  ansible.builtin.cron:
+    name: "manager openfire_backup"
+    minute: "10"
+    hour: "23"
+    job: "docker service update --with-registry-auth --force -d openfire_backup"
+
+#- name: allow traffic in public zone on port 9091/tcp for an Openfire access
+#  ansible.builtin.shell:
+#    cmd: "firewall-cmd --zone=public --add-port=9091/tcp --permanent"
+#
+#- name: allow traffic in public zone on port 7443/tcp for an Openfire access
+#  ansible.builtin.shell:
+#    cmd: "firewall-cmd --zone=public --add-port=7443/tcp --permanent"
+#
+#- name: allow traffic in public zone on port 5223/tcp for an Openfire access
+#  ansible.builtin.shell:
+#    cmd: "firewall-cmd --zone=public --add-port=5223/tcp --permanent"
+#
+#- name: allow traffic in public zone on port 5263/tcp for an Openfire access
+#  ansible.builtin.shell:
+#    cmd: "firewall-cmd --zone=public --add-port=5263/tcp --permanent"
+#
+#- name: allow traffic in public zone on port 5262/tcp for an Openfire access
+#  ansible.builtin.shell:
+#    cmd: "firewall-cmd --zone=public --add-port=5262/tcp --permanent"
+#
+#- name: allow traffic in public zone on port 7777/tcp for an Openfire access
+#  ansible.builtin.shell:
+#    cmd: "firewall-cmd --zone=public --add-port=7777/tcp --permanent"
+#
+#- name: allow traffic in public zone on port 5275/tcp for an Openfire access
+#  ansible.builtin.shell:
+#    cmd: "firewall-cmd --zone=public --add-port=5275/tcp --permanent"
+#
+#- name: allow traffic in public zone on port 5269/tcp for an Openfire access
+#  ansible.builtin.shell:
+#    cmd: "firewall-cmd --zone=public --add-port=5269/tcp --permanent"
+#
+#- name: allow traffic in public zone on port 7070/tcp for an Openfire access
+#  ansible.builtin.shell:
+#    cmd: "firewall-cmd --zone=public --add-port=7070/tcp --permanent"
+#
+#- name: allow traffic in public zone on port 5222/tcp for an Openfire access
+#  ansible.builtin.shell:
+#    cmd: "firewall-cmd --zone=public --add-port=5222/tcp --permanent"
+
+- name: Check /opt/sas/deploy/ directory
+  file:
+    path: "{{ item }}"
+    state: directory
+    mode: 0755
+    owner: sas
+    group: sas
+  loop:
+    - /opt/sas/deploy/configs
+    - /opt/sas/deploy/secrets
+    - /opt/sas/openfire/mysql
+    - /opt/sas/openfire/backups/mysql
+    - /opt/sas/openfire/files
+    - /opt/sas/openfire/backups/mysql
+    - /opt/sas/openfire/keystore
+    - /var/log/sas/openfire
+    - /var/log/sas/openfire-mysql
+
+- name: Copy templates to tmp folder
+  ansible.builtin.template:
+    src: "{{ item }}"
+    dest: "/opt/sas/deploy/{{ item }}"
+    owner: sas
+    group: sas
+    mode: '0644'
+  loop:
+    - docker-stack-openfire.yml
+    - configs/new-backup-user.sh
+    - configs/log4j2.xml
+    - configs/openfire.env
+    - configs/openfire.xml
+    - configs/security.xml
+    - secrets/rootPassword
+    - secrets/userPassword
+
+- name: Pull an image for Openfire
+  community.docker.docker_image:
+    name: "{{ item }}"
+    source: pull
+    pull:
+      platform: amd64
+  loop:
+    - "{{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/openfire:{{ OPENFIRE_VERSION }}"
+    - "{{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/mysql-backup:release-3.13.5-copy"
+
+- name: List existing Docker secrets
+  ansible.builtin.shell: "docker secret ls --format {% raw %}'{{.Name}}'{% endraw %}"
+  register: existing_secrets
+  changed_when: false
+
+- name: Create Mysql Root User Secret for the Openfire
+  community.docker.docker_secret:
+    name: "openfire-root-password-{{ SECRET_VERSION }}"
+    data_src: /opt/sas/deploy/secrets/rootPassword
+    state: present
+  when: "'openfire-root-password-' + SECRET_VERSION not in existing_secrets.stdout_lines"
+
+- name: Create Mysql User Secret for the Openfire
+  community.docker.docker_secret:
+    name: "openfire-user-password-{{ SECRET_VERSION }}"
+    data_src: /opt/sas/deploy/secrets/userPassword
+    state: present
+  when: "'openfire-user-password-' + SECRET_VERSION not in existing_secrets.stdout_lines"
+
+- name: List existing Docker configs
+  ansible.builtin.shell: "docker config ls --format {% raw %}'{{.Name}}'{% endraw %}"
+  register: existing_configs
+  changed_when: false
+
+- name: Create config for Openfire - openfire.env
+  community.docker.docker_config:
+    name: "openfire.env-{{ SAS_VERSION }}"
+    data_src: /opt/sas/deploy/configs/openfire.env
+    state: present
+  when: "'openfire.env-' + SAS_VERSION not in existing_configs.stdout_lines"
+
+- name: Create config for Openfire - backup-user.sh
+  community.docker.docker_config:
+    name: "backup-user.sh-{{ SAS_VERSION }}"
+    data_src: /opt/sas/deploy/configs/new-backup-user.sh
+    state: present
+  when: "'backup-user.sh-' + SAS_VERSION not in existing_configs.stdout_lines"
+
+- name: Create config for Openfire - security.xml
+  community.docker.docker_config:
+    name: "openfire-security.xml-{{ SAS_VERSION }}"
+    data_src: /opt/sas/deploy/configs/security.xml
+    state: present
+  when: "'openfire-security.xml-' + SAS_VERSION not in existing_configs.stdout_lines"
+
+- name: Create config for Openfire - openfire.xml
+  community.docker.docker_config:
+    name: "openfire.xml-{{ SAS_VERSION }}"
+    data_src: /opt/sas/deploy/configs/openfire.xml
+    state: present
+  when: "'openfire.xml-' + SAS_VERSION not in existing_configs.stdout_lines"
+
+- name: Create config for Openfire - log4j2.xml
+  community.docker.docker_config:
+    name: "openfire-log4j2.xml-{{ SAS_VERSION }}"
+    data_src: /opt/sas/deploy/configs/log4j2.xml
+    state: present
+  when: "'openfire-log4j2.xml-' + SAS_VERSION not in existing_configs.stdout_lines"
+
+- name: Wait 30 seconds before deploying the Openfire
+  ansible.builtin.pause:
+    seconds: 30
+
+- name: Deploy Openfire Stack
+  community.docker.docker_stack:
+    state: present
+    name: openfire
+    compose:
+      - /opt/sas/deploy/docker-stack-openfire.yml
+    with_registry_auth: yes
+    resolve_image: changed
+    prune: true
+
+- name: Remove temporary stack files
+  ansible.builtin.file:
+    path: "/opt/sas/deploy/{{ item }}"
+    state: absent
+  loop:
+    - docker-stack-openfire.yml
+    - configs/log4j2.xml
+    - configs/openfire.env
+    - configs/openfire.xml
+    - configs/new-backup-user.sh
+    - configs/security.xml
+    - secrets/rootPassword
+    - secrets/userPassword
+    - configs
+    - secrets
+
+- name: Start Filebeat service for SAS Logs UI
+  ansible.builtin.shell: "docker service update --force --replicas=1 -d logs_filebeat"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+
+- name: "Add menu for openfire logs to SAS"
+  ansible.builtin.shell: "docker service update --force -d --env-add='OPENFIRE_ENABLED=true' sas_sas"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+
+- name: "Notify the SAS console that Openfire was installed"
+  ansible.builtin.shell: "docker service update --force -d --env-add='OPENFIRE_ENABLED=true' sas_console"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+
+- name: "Waiting for openfire_server Running status"
+  ansible.builtin.shell: /usr/local/bin/dockerServiceStatus openfire_server Running
+
+- name: SAS - ENABLE XMPP connection in UI
+  ansible.builtin.shell: "docker exec sas_sas.1.$(docker service ps -f 'name=sas_sas.1' sas_sas -q --no-trunc | head -n1) /bin/bash -c 'export SAS_DB_PREFIX={{ SAS_DB_PREFIX }} && export SAS_DB_PASS=$(cat $SAS_DB_PASS_FILE) && export INTERNAL_LDAP_PASSWORD=$(cat $INTERNAL_LDAP_PASSWORD_FILE) && /var/www/shell selfService initXmpp --password=$INTERNAL_LDAP_PASSWORD'"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+
+- name: "Waiting for openfire_mysql Running status before re-provisioning"
+  ansible.builtin.shell: /usr/local/bin/dockerServiceStatus openfire_mysql Running
+
+- name: Wait for openfire MySQL startup and initialization to complete before re-provisioning
+  ansible.builtin.pause:
+    seconds: 45
+
+- name: Re-trigger openfire_server provisioning against confirmed-up MySQL
+  ansible.builtin.shell: docker service update --force -d --env-add FORCE_PROVISION=true openfire_server
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+
+- name: "Waiting for openfire_server Running status after re-provisioning"
+  ansible.builtin.shell: /usr/local/bin/dockerServiceStatus openfire_server Running
+
+- name: Wait for openfire to finish writing provisioning properties to MySQL
+  ansible.builtin.pause:
+    seconds: 45
+
+- name: Removing FORCE_PROVISION option for openfire_server service
+  ansible.builtin.shell: docker service update --force -d --env-add FORCE_PROVISION=false openfire_server
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+
+#- name: Restart firewalld service
+#  ansible.builtin.systemd_service:
+#    state: restarted
+#    name: firewalld
+
+- name: Restart docker service
+  ansible.builtin.systemd_service:
+    state: restarted
+    name: docker

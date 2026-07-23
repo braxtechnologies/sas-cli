@@ -1,0 +1,59 @@
+---
+# Directory and file cleanup tasks
+- name: Remove VOIP-related cron jobs
+  ansible.builtin.cron:
+    name: "{{ item }}"
+    state: absent
+  loop:
+    - "manager voip_pg_backup"
+    - "cleanup-iptables-rtpengine"
+
+- name: Remove VOIP directories and files
+  file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /var/log/sas/kamailio
+    - /opt/sas/voip/backups/postgresql
+    - /opt/sas/voip/postgresql
+    - /opt/sas/deploy/rtpengine
+    - /usr/local/bin/cleanup-iptables-rtpengine.sh
+
+- name: Remove parent VOIP directory if empty
+  file:
+    path: /opt/sas/voip
+    state: absent
+  ignore_errors: true
+
+- name: Clean up any remaining temporary deployment files
+  find:
+    paths: /opt/sas/deploy
+    patterns:
+      - "kamailio.sql*"
+      - "docker-stack-voip.yml*"
+      - "primaryPassword*"
+    file_type: file
+  register: temp_files
+
+- name: Remove temporary deployment files
+  file:
+    path: "{{ item.path }}"
+    state: absent
+  loop: "{{ temp_files.files }}"
+  when: temp_files.files is defined
+
+# Commented firewall cleanup - uncomment if firewall rules were enabled during installation
+#- name: Remove firewall rules for VOIP stack
+#  ansible.builtin.shell:
+#    cmd: "firewall-cmd --zone=public --remove-port=5061/tcp --permanent"
+#  ignore_errors: true
+#
+#- name: Remove firewall rules for RTPEngine UDP
+#  ansible.builtin.shell:
+#    cmd: "firewall-cmd --zone=public --remove-port=10000-10300/udp --permanent"
+#  ignore_errors: true
+#
+#- name: Remove firewall rules for RTPEngine TCP
+#  ansible.builtin.shell:
+#    cmd: "firewall-cmd --zone=public --remove-port=10000-10300/tcp --permanent"
+#  ignore_errors: true

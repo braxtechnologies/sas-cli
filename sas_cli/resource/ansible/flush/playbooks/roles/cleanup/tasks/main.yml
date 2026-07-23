@@ -1,0 +1,330 @@
+- name: Remove the SAS stack
+  ansible.builtin.shell:
+    cmd: "docker stack rm sas"
+  ignore_errors: true
+
+- name: Remove the Proxy stack
+  ansible.builtin.shell:
+    cmd: "docker stack rm proxy"
+  ignore_errors: true
+
+- name: Remove the Logs stack
+  ansible.builtin.shell:
+    cmd: "docker stack rm logs"
+  ignore_errors: true
+
+- name: Remove the Updater stack
+  ansible.builtin.shell:
+    cmd: "docker stack rm updater"
+  ignore_errors: true
+
+- name: Remove the Openfire stack
+  ansible.builtin.shell:
+    cmd: "docker stack rm openfire"
+  when: OPENFIRE_ENABLED | bool
+  ignore_errors: true
+
+- name: Remove the NTP stack
+  ansible.builtin.shell:
+    cmd: "docker stack rm ntp"
+  when: NTP_ENABLED | bool
+  ignore_errors: true
+
+- name: Remove the DNSCRYPT stack
+  ansible.builtin.shell:
+    cmd: "docker stack rm dns"
+  when: DNSCRYPT_ENABLED | bool
+  ignore_errors: true
+
+- name: Remove the Portainer stack
+  ansible.builtin.shell:
+    cmd: "docker stack rm portainer"
+  when: PORTAINER_ENABLED | bool
+  ignore_errors: true
+
+- name: Remove the Grafana stack
+  ansible.builtin.shell:
+    cmd: "docker stack rm grafana"
+  when: GRAFANA_ENABLED | bool
+  ignore_errors: true
+
+- name: Remove the Homer stack
+  ansible.builtin.shell:
+    cmd: "docker stack rm homer"
+  when: HOMER_ENABLED | bool
+  ignore_errors: true
+
+- name: Remove the Kamailio stack
+  ansible.builtin.shell:
+    cmd: "docker stack rm voip"
+  when: KAMAILIO_ENABLED | bool
+  ignore_errors: true
+
+- name: Remove the Rtpengine for Ubuntu
+  ansible.builtin.apt:
+    name: ngcp-rtpengine
+    state: absent
+  when:
+    - KAMAILIO_ENABLED | bool
+    - ansible_distribution == 'Linux Mint' or ansible_distribution == 'Ubuntu'
+
+- name: Remove the Rtpengine for Debian
+  ansible.builtin.apt:
+    name: rtpengine
+    state: absent
+  when:
+    - KAMAILIO_ENABLED | bool
+    - ansible_distribution == 'Debian'
+
+- name: Remove the Wazuh agent for Debian
+  ansible.builtin.apt:
+    name: wazuh-agent
+    state: absent
+  when:
+    - ansible_facts['os_family'] == "Debian"
+    - WAZUH_ENABLED | bool
+
+- name: Remove the Zabbix Agent for Debian
+  ansible.builtin.apt:
+    pkg:
+      - zabbix-agent2
+      - zabbix-agent2-plugin-*
+  when:
+    - ansible_facts['os_family'] == "Debian"
+    - ZABBIX_ENABLED | bool
+
+- name: Stop sas.update.watcher service
+  ansible.builtin.systemd_service:
+    enabled: false
+    force: true
+    name: sas.update.watcher
+    state: stopped
+  ignore_errors: true
+
+- name: Remove /opt/sas directory
+  file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /usr/local/bin/dockerServiceStatus
+    - /usr/local/bin/sas-update-watcher
+    - /var/log/sas/updater/sasUpdater.log
+    - /etc/systemd/system/sas.update.watcher.service
+    - /etc/sas/systemd/sas.update.watcher.service
+    - /etc/rsyslog.d/sas.update.watcher.conf
+    - /etc/sas/rsyslog.d/sas.update.watcher.conf
+    - /opt/sas
+    - /var/log/sas
+    - /etc/sas
+
+- name: Removes "APP_HOME" environment variable from crontab
+  ansible.builtin.cron:
+    name: "{{ item }}"
+    state: absent
+  loop:
+    - "manager sas_backup runs"
+    - "Add cleaning command to crontab"
+    - "manager ssl renew runs"
+#    - "restart firewall"
+
+- name: Remove cron task for voip_pg_backup"
+  ansible.builtin.cron:
+    name: "manager voip_pg_backup"
+    state: absent
+  when: KAMAILIO_ENABLED | bool
+
+- name: Remove cron task for openfire_backup"
+  ansible.builtin.cron:
+    name: "manager openfire_backup"
+    state: absent
+  when: OPENFIRE_ENABLED | bool
+
+#- name: disallow traffic in public zone on port 389/tcp for PGP keys access
+#  ansible.builtin.shell:
+#    cmd: "firewall-cmd --zone=public --remove-port=389/tcp --permanent"
+#
+#- name: disallow traffic in public zone on port 636/tcp for LDAP access
+#  ansible.builtin.shell:
+#    cmd: "firewall-cmd --zone=public --remove-port=636/tcp --permanent"
+#
+#- name: disallow traffic in public zone on port 80/tcp for LetsEncrypt
+#  ansible.builtin.shell:
+#    cmd: "firewall-cmd --zone=public --remove-port=80/tcp --permanent"
+#
+#- name: disallow traffic in public zone on port 3143/tcp for Grafana Access
+#  ansible.builtin.shell:
+#    cmd: "firewall-cmd --zone=public --remove-port=3143/tcp --permanent"
+#
+#- name: disallow traffic in public zone on port 443/tcp for SAS access
+#  ansible.builtin.shell:
+#    cmd: "firewall-cmd --zone=public --remove-port=443/tcp --permanent"
+#
+#- name: disallow traffic in public zone on port 8333/tcp for SAS API access
+#  ansible.builtin.shell:
+#    cmd: "firewall-cmd --zone=public --remove-port=8333/tcp --permanent"
+#
+#- name: disallow traffic in public zone on port 1883/tcp for SAS MQTT broker
+#  ansible.builtin.shell:
+#    cmd: "firewall-cmd --zone=public --remove-port=1883/tcp --permanent"
+#
+#- name: disallow traffic in public zone on port 8243/tcp for SAS storage access
+#  ansible.builtin.shell:
+#    cmd: "firewall-cmd --zone=public --remove-port=8243/tcp --permanent"
+#
+#- name: disallow traffic in public zone on port 9091/tcp for an Openfire access
+#  ansible.builtin.shell:
+#    cmd: "firewall-cmd --zone=public --remove-port=9091/tcp --permanent"
+#  when:
+#    - OPENFIRE_ENABLED | bool
+#
+#- name: disallow traffic in public zone on port 7443/tcp for an Openfire access
+#  ansible.builtin.shell:
+#    cmd: "firewall-cmd --zone=public --remove-port=7443/tcp --permanent"
+#  when:
+#    - OPENFIRE_ENABLED | bool
+#
+#- name: disallow traffic in public zone on port 5223/tcp for an Openfire access
+#  ansible.builtin.shell:
+#    cmd: "firewall-cmd --zone=public --remove-port=5223/tcp --permanent"
+#  when:
+#    - OPENFIRE_ENABLED | bool
+#
+#- name: disallow traffic in public zone on port 5263/tcp for an Openfire access
+#  ansible.builtin.shell:
+#    cmd: "firewall-cmd --zone=public --remove-port=5263/tcp --permanent"
+#  when:
+#    - OPENFIRE_ENABLED | bool
+#
+#- name: disallow traffic in public zone on port 5262/tcp for an Openfire access
+#  ansible.builtin.shell:
+#    cmd: "firewall-cmd --zone=public --remove-port=5262/tcp --permanent"
+#  when:
+#    - OPENFIRE_ENABLED | bool
+#
+#- name: disallow traffic in public zone on port 7777/tcp for an Openfire access
+#  ansible.builtin.shell:
+#    cmd: "firewall-cmd --zone=public --remove-port=7777/tcp --permanent"
+#  when:
+#    - OPENFIRE_ENABLED | bool
+#
+#- name: disallow traffic in public zone on port 5275/tcp for an Openfire access
+#  ansible.builtin.shell:
+#    cmd: "firewall-cmd --zone=public --remove-port=5275/tcp --permanent"
+#  when:
+#    - OPENFIRE_ENABLED | bool
+#
+#- name: disallow traffic in public zone on port 5269/tcp for an Openfire access
+#  ansible.builtin.shell:
+#    cmd: "firewall-cmd --zone=public --remove-port=5269/tcp --permanent"
+#  when:
+#    - OPENFIRE_ENABLED | bool
+#
+#- name: disallow traffic in public zone on port 7070/tcp for an Openfire access
+#  ansible.builtin.shell:
+#    cmd: "firewall-cmd --zone=public --remove-port=7070/tcp --permanent"
+#  when:
+#    - OPENFIRE_ENABLED | bool
+#
+#- name: disallow traffic in public zone on port 5222/tcp for an Openfire access
+#  ansible.builtin.shell:
+#    cmd: "firewall-cmd --zone=public --remove-port=5222/tcp --permanent"
+#  when:
+#    - OPENFIRE_ENABLED | bool
+#
+#- name: disallow traffic in public zone on port 5061/tcp for Voip stack
+#  ansible.builtin.shell:
+#    cmd: "firewall-cmd --zone=public --remove-port=5061/tcp --permanent"
+#  when:
+#    - KAMAILIO_ENABLED | bool
+#
+#- name: disallow traffic in public zone on port 10000-10300/udp for Rtpengine
+#  ansible.builtin.shell:
+#    cmd: "firewall-cmd --zone=public --remove-port=10000-10300/udp --permanent"
+#  when:
+#    - KAMAILIO_ENABLED | bool
+#
+#- name: disallow traffic in public zone on port 10000-10300/tcp for Rtpengine
+#  ansible.builtin.shell:
+#    cmd: "firewall-cmd --zone=public --remove-port=10000-10300/tcp --permanent"
+#  when:
+#    - KAMAILIO_ENABLED | bool
+#
+#- name: disallow traffic in public zone on port 53/tcp for DNS Crypt
+#  ansible.builtin.shell:
+#    cmd: "firewall-cmd --zone=public --remove-port=53/tcp --permanent"
+#  when:
+#    - DNSCRYPT_ENABLED | bool
+#
+#- name: disallow traffic in public zone on port 53/udp for DNS Crypt
+#  ansible.builtin.shell:
+#    cmd: "firewall-cmd --zone=public --remove-port=53/udp --permanent"
+#  when:
+#    - DNSCRYPT_ENABLED | bool
+#
+#- name: disallow traffic in public zone on port 123/udp for NTP Protocol
+#  ansible.builtin.shell:
+#    cmd: "firewall-cmd --zone=public --remove-port=123/udp --permanent"
+#  when:
+#    - NTP_ENABLED | bool
+
+- name: Clean docker system
+  ansible.builtin.shell:
+    cmd: "docker system prune --filter label!=do.not.remove --force"
+
+- name: Remove un-used docker volumes
+  ansible.builtin.shell:
+    cmd: "docker volume prune -f"
+
+- name: Remove configs
+  ansible.builtin.shell:
+    cmd: "docker config rm $(docker config ls -q)"
+  ignore_errors: true
+
+- name: Remove secrets
+  ansible.builtin.shell:
+    cmd: "docker secret rm $(docker secret ls -q)"
+  ignore_errors: true
+
+- name: Clean system journal older then 4 days
+  ansible.builtin.shell:
+    cmd: "journalctl --vacuum-time=4d"
+
+- name: Remove useless packages from the cache on Debian
+  ansible.builtin.apt:
+    autoclean: yes
+  when:
+    - ansible_facts['os_family'] == "Debian"
+
+- name: Remove useless packages from the cache
+  ansible.builtin.apt:
+    autoclean: yes
+  when:
+    - ansible_facts['os_family'] == "Debian"
+
+- name: Remove dependencies that are no longer required and purge their configuration files
+  ansible.builtin.apt:
+    autoremove: yes
+    purge: true
+  when:
+    - ansible_facts['os_family'] == "Debian"
+
+- name: Run the equivalent of "apt-get clean" as a separate step
+  ansible.builtin.apt:
+    clean: yes
+  when:
+    - ansible_facts['os_family'] == "Debian"
+
+#- name: Restart firewalld service
+#  ansible.builtin.systemd_service:
+#    state: restarted
+#    name: firewalld
+
+- name: Restart docker service
+  ansible.builtin.systemd_service:
+    state: restarted
+    name: docker
+
+- name: Restart rsyslog service
+  ansible.builtin.systemd_service:
+    state: restarted
+    name: rsyslog

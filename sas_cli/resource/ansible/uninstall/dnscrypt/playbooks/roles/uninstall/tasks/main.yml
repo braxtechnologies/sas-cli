@@ -1,0 +1,31 @@
+- name: Remove the DNSCRYPT stack
+  ansible.builtin.shell:
+    cmd: "docker stack rm dns"
+  when: DNSCRYPT_ENABLED | bool
+  ignore_errors: true
+
+#- name: Disallow traffic in public zone on port 53/tcp for DNS Crypt
+#  ansible.builtin.shell:
+#    cmd: "firewall-cmd --zone=public --remove-port=53/tcp --permanent"
+#  when:
+#    - DNSCRYPT_ENABLED | bool
+
+#- name: Disallow traffic in public zone on port 53/udp for DNS Crypt
+#  ansible.builtin.shell:
+#    cmd: "firewall-cmd --zone=public --remove-port=53/udp --permanent"
+#  when:
+#    - DNSCRYPT_ENABLED | bool
+
+#- name: Restart firewalld service
+#  ansible.builtin.systemd_service:
+#    state: restarted
+#    name: firewalld
+#  when:
+#    - DNSCRYPT_ENABLED | bool
+
+- name: Restart docker service
+  ansible.builtin.systemd_service:
+    state: restarted
+    name: docker
+  when:
+    - DNSCRYPT_ENABLED | bool

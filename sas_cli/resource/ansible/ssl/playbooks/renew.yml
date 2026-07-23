@@ -1,0 +1,7 @@
+---
+- name: Renew LetsEncrypt SAS certificates
+  hosts: local
+  vars_files:
+    - vars/main.yml
+  roles:
+    - renew

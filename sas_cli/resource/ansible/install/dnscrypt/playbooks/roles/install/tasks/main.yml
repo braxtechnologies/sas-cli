@@ -1,0 +1,68 @@
+#- name: allow traffic in public zone on port 53/tcp for DNS Crypt
+#  ansible.builtin.shell:
+#    cmd: "firewall-cmd --zone=public --add-port=53/tcp --permanent"
+#
+#- name: allow traffic in public zone on port 53/udp for DNS Crypt
+#  ansible.builtin.shell:
+#    cmd: "firewall-cmd --zone=public --add-port=53/udp --permanent"
+
+- name: Check /opt/sas/deploy/ directory
+  file:
+    path: "/opt/sas/deploy/"
+    state: directory
+    mode: 0755
+    owner: sas
+    group: sas
+
+- name: Copy templates to tmp folder
+  ansible.builtin.template:
+    src: "{{ item }}"
+    dest: "/opt/sas/deploy/{{ item }}"
+    owner: sas
+    group: sas
+    mode: '0644'
+  loop:
+    - docker-stack-dns.yml
+    - dnscrypt-proxy.toml
+
+- name: Create config for DNS Crypt
+  community.docker.docker_config:
+    name: "dnscrypt-proxy.toml-{{ SAS_VERSION }}"
+    data_src: /opt/sas/deploy/dnscrypt-proxy.toml
+    state: present
+  ignore_errors: true
+
+- name: Pull images for DNS Crypt
+  community.docker.docker_image:
+    name: "{{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/dns-crypt:release-3.10.0"
+    source: pull
+    pull:
+      platform: amd64
+
+- name: Deploy DNS Stack
+  community.docker.docker_stack:
+    state: present
+    name: dns
+    compose:
+      - /opt/sas/deploy/docker-stack-dns.yml
+    with_registry_auth: yes
+    resolve_image: changed
+    prune: true
+
+- name: Remove temporary stack files
+  ansible.builtin.file:
+    path: "/opt/sas/deploy/{{ item }}"
+    state: absent
+  loop:
+    - docker-stack-dns.yml
+    - dnscrypt-proxy.toml
+
+#- name: Restart firewalld service
+#  ansible.builtin.systemd_service:
+#    state: restarted
+#    name: firewalld
+
+- name: Restart docker service
+  ansible.builtin.systemd_service:
+    state: restarted
+    name: docker

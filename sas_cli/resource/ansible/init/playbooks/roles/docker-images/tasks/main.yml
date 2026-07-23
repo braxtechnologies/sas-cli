@@ -1,0 +1,31 @@
+- name: Pull General Images
+  community.docker.docker_image:
+    name: "{{ item }}"
+    source: pull
+    pull:
+      platform: amd64
+  loop:
+    - docker.elastic.co/elasticsearch/elasticsearch:9.3.2
+    - mariadb:12.2.2
+    - "{{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/haproxy:{{ PROXY_VERSION }}"
+    - "{{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/memcached:{{ MEMCACHED_VERSION }}"
+    - "{{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/mysql-backup:release-3.13.5"
+    - "{{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/sas-server:{{ SAS_SERVER_VERSION }}"
+    - "{{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/sas-code:{{ SAS_CODE_VERSION }}"
+    - "{{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/rabbitmq:release-3.13.5"
+    - "{{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/dcs:latest"
+
+- name: Pull SAS images
+  community.docker.docker_image:
+    name: "{{ item }}"
+    source: pull
+    pull:
+      platform: amd64
+  loop:
+    - docker.elastic.co/beats/filebeat:9.3.2
+    - "{{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/storage:{{ SAS_STORAGE_VERSION }}"
+    - "{{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/lsc:{{ LSC_VERSION }}"
+    - "{{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/ldap:{{ OPENLDAP_VERSION }}"
+    - "{{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/ldap:{{ OPENLDAP_VERSION }}"
+    - "{{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/updater-ssl:release-3.13.5"
+    - "{{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/updater-logs:release-3.13.5"

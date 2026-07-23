@@ -1,0 +1,46 @@
+---
+# RTPEngine installation orchestrator - routes to appropriate OS-specific tasks
+- name: Detect Ubuntu/Linux Mint version for PPA compatibility
+  set_fact:
+    use_ppa: "{{ (ansible_distribution == 'Ubuntu' and ansible_distribution_version is version('24.04', '<')) or 
+                 (ansible_distribution == 'Linux Mint' and ansible_distribution_major_version|int < 22) }}"
+  when: ansible_distribution in ['Ubuntu', 'Linux Mint']
+
+- name: Include Debian 12-specific RTPEngine installation
+  include_tasks: rtpengine_debian.yml
+  when:
+    - ansible_distribution == 'Debian'
+    - ansible_distribution_major_version | int <= 12
+
+- name: Include Debian 13+-specific RTPEngine installation
+  include_tasks: rtpengine_debian13.yml
+  when:
+    - ansible_distribution == 'Debian'
+    - ansible_distribution_major_version | int >= 13
+
+- name: Include Ubuntu-specific RTPEngine installation (PPA version)
+  include_tasks: rtpengine_ubuntu_ppa.yml
+  when:
+    - ansible_distribution == 'Ubuntu'
+    - use_ppa | default(false)
+
+- name: Include Ubuntu-specific RTPEngine installation (Official repo version)
+  include_tasks: rtpengine_ubuntu_official.yml
+  when:
+    - ansible_distribution == 'Ubuntu'
+    - not (use_ppa | default(false))
+
+- name: Include Linux Mint-specific RTPEngine installation (PPA version)
+  include_tasks: rtpengine_mint_ppa.yml
+  when:
+    - ansible_distribution == 'Linux Mint'
+    - use_ppa | default(false)
+
+- name: Include Linux Mint-specific RTPEngine installation (Official repo version)
+  include_tasks: rtpengine_mint_official.yml
+  when:
+    - ansible_distribution == 'Linux Mint'
+    - not (use_ppa | default(false))
+
+- name: Configure RTPEngine (common for all distributions)
+  include_tasks: rtpengine_config.yml

@@ -1,0 +1,29 @@
+#!/bin/bash
+set -e
+
+checkHealth() {
+  service=$1
+  expectedStatus=${2-"Shutdown"}
+
+  waitLimit=100
+  totalWaitTime=0
+
+  while true; do
+    SERVICE_STATUS=$(docker service ps $service --format='{{.DesiredState}}' | head -n 1)
+    if [[ $SERVICE_STATUS == "$expectedStatus" ]]; then
+      echo $SERVICE_STATUS
+      break
+    else
+      if (($totalWaitTime < $waitLimit)); then
+        totalWaitTime=$((totalWaitTime + 2))
+        sleep 2
+      else
+        echo $SERVICE_STATUS
+        break
+      fi
+    fi
+  done
+}
+
+checkHealth $1 $2
+exit 0

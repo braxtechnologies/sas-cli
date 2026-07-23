@@ -1,0 +1,222 @@
+version: "3.3"
+
+networks:
+  net:
+    driver: overlay
+    attachable: true
+
+volumes:
+  prometheus: {}
+  grafana: {}
+  alert-manager: {}
+
+secrets:
+  secure-admin-password-{{ SECRET_VERSION }}:
+    external: true
+  root-password-{{ SECRET_VERSION }}:
+    external: true
+  sas-token-{{ SECRET_VERSION }}:
+    external: true
+  ldap-password-{{ SECRET_VERSION }}:
+    external: true
+
+configs:
+  grafana-haproxy.cfg-{{ SAS_VERSION }}:
+    external: true
+  grafana-haproxy-dockerd.cfg-{{ SAS_VERSION }}:
+    external: true
+  grafana-node-rules-{{ SAS_VERSION }}:
+    external: true
+  grafana-task-rules-{{ SAS_VERSION }}:
+    external: true
+
+services:
+  dockerd-exporter:
+    image: {{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/haproxy:release-3.13.5
+    networks:
+      - net
+    environment:
+      - DOCKER_GWBRIDGE_IP=172.80.1.1
+    configs:
+      - source: grafana-haproxy-dockerd.cfg-{{ SAS_VERSION }}
+        target: /usr/local/etc/haproxy/haproxy.cfg
+    deploy:
+      mode: global
+      resources:
+        limits:
+          memory: 128M
+        reservations:
+          memory: 64M
+
+  cadvisor:
+    image: gcr.io/cadvisor/cadvisor:v0.51.0
+    networks:
+      - net
+    command: -logtostderr -docker_only
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /:/rootfs:ro
+      - /var/run:/var/run
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+    deploy:
+      mode: global
+      resources:
+        limits:
+          memory: 128M
+        reservations:
+          memory: 64M
+
+  grafana:
+    image: {{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/grafana:{{ GRAFANA_VERSION }}
+    networks:
+      - net
+    secrets:
+      - secure-admin-password-{{ SECRET_VERSION }}
+      - root-password-{{ SECRET_VERSION }}
+      - ldap-password-{{ SECRET_VERSION }}
+    environment:
+      - GF_SECURITY_ADMIN_USER={{ SUPER_ADMIN_NAME }}
+      - ADMIN_USER=SecureInternalAdmin
+      - GF_SECURITY_ADMIN_PASSWORD_FILE=/run/secrets/secure-admin-password-{{ SECRET_VERSION }}
+      - ADMIN_PASSWORD_FILE=/run/secrets/root-password-{{ SECRET_VERSION }}
+      - GF_USERS_ALLOW_SIGN_UP=false
+      - GF_SERVER_ROOT_URL=https://{{ DOMAIN }}/monitoring/
+      - GF_DEFAULT_INSTANCE_NAME={{ DOMAIN }}
+      - "LDAP_ENABLED=true"
+      - LDAP_HOST={{ LOCAL_IP }}
+      - LDAP_PASSWORD_FILE=/run/secrets/ldap-password-{{ SECRET_VERSION }}
+      - LDAP_USER=cn=admin,dc=Manager,dc=Private
+    volumes:
+      - grafana:/var/lib/grafana
+    deploy:
+      mode: replicated
+      replicas: 1
+      placement:
+        constraints:
+          - node.role == manager
+      resources:
+        limits:
+          memory: 128M
+        reservations:
+          memory: 64M
+
+  alertmanager:
+    image: {{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/alertmanager:{{ ALERTMANAGER_VERSION }}
+    networks:
+      - net
+    secrets:
+      - sas-token-{{ SECRET_VERSION }}
+    environment:
+      - SAS_ACCESS_TOKEN_FILE=/run/secrets/sas-token-{{ SECRET_VERSION }}
+      - SAS_DOMAIN=https:\/\/{{ DOMAIN }}:8333
+    command:
+      - '--config.file=/tmp/alertmanager.yml'
+      - '--storage.path=/alertmanager'
+      - '--log.level=debug'
+    volumes:
+      - alert-manager:/alertmanager
+    deploy:
+      mode: replicated
+      replicas: 1
+      placement:
+        constraints:
+          - node.role == manager
+      resources:
+        limits:
+          memory: 128M
+        reservations:
+          memory: 64M
+
+  unsee:
+    image: cloudflare/unsee:v0.9.2
+    networks:
+      - net
+    environment:
+      - "ALERTMANAGER_URI=http://alertmanager:9093"
+    deploy:
+      mode: replicated
+      replicas: 1
+
+  node-exporter:
+    image: {{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/node-exporter:{{ NODE_EXPORTER_VERSION }}
+    networks:
+      - net
+    env_file:
+      - exporter.env
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/rootfs:ro
+      - /etc/hostname:/etc/nodename
+    command:
+      - '--path.sysfs=/host/sys'
+      - '--path.procfs=/host/proc'
+      - '--collector.textfile.directory=/etc/node-exporter/'
+      - '--collector.filesystem.ignored-mount-points=^/(sys|proc|dev|host|etc)($$|/)'
+      - '--no-collector.ipvs'
+    deploy:
+      mode: global
+      resources:
+        limits:
+          memory: 128M
+        reservations:
+          memory: 64M
+
+  prometheus:
+    image: {{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/prometheus:{{ PROMETHEUS_VERSION }}
+    networks:
+      - net
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--storage.tsdb.retention.time=24h'
+    volumes:
+      - prometheus:/prometheus
+    configs:
+      - source: grafana-node-rules-{{ SAS_VERSION }}
+        target: /etc/prometheus/swarm_node.rules.yml
+      - source: grafana-task-rules-{{ SAS_VERSION }}
+        target: /etc/prometheus/swarm_task.rules.yml
+    deploy:
+      mode: replicated
+      replicas: 1
+      placement:
+        constraints:
+          - node.role == manager
+      resources:
+        limits:
+          memory: 2048M
+        reservations:
+          memory: 128M
+
+  caddy:
+    image: {{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/haproxy:release-3.13.5
+    ports:
+      - "3000:3000"
+    networks:
+      - net
+    secrets:
+      - root-password-{{ SECRET_VERSION }}
+    environment:
+      - ADMIN_USER=SecureInternalAdmin
+      - ADMIN_PASSWORD_FILE=/run/secrets/root-password-{{ SECRET_VERSION }}
+    configs:
+      - source: grafana-haproxy.cfg-{{ SAS_VERSION }}
+        target: /usr/local/etc/haproxy/haproxy.cfg
+    deploy:
+      mode: replicated
+      replicas: 1
+      placement:
+        constraints:
+          - node.role == manager
+      resources:
+        limits:
+          memory: 128M
+        reservations:
+          memory: 64M
+    healthcheck:
+      test: 'nc -z 127.0.0.1 3000 || exit 1'
+      interval: 5s
+      timeout: 1s
+      retries: 5

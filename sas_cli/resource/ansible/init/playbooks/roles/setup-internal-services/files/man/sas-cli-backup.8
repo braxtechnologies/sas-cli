@@ -1,0 +1,35 @@
+.nh
+.TH "sas-cli" "1" "FEBRUARY 2024" "SAS" "SAS cli User Manuals"
+
+.SH NAME
+.PP
+sas-cli backup - Backup SAS instance command
+
+.SH SYNOPSIS
+.PP
+\fBsas-cli\fP backup
+[\fB--path\fP[=\fIPATH\fP]]
+
+.SH DESCRIPTION
+.PP
+ SAS backup features are used to back up and store all the necessary data and configuration values to restore an SAS server on a different host in case of server corruption.
+
+.SH OPTIONS
+.PP
+\fB--path\fP \fIPATH\fP
+   The PATH to the folder where the backup file will be stored.
+   Required. Default: none
+
+.PP
+\fB--help\fP
+  Print usage statement
+
+.SH EXAMPLES
+.SH Make a backup file
+.EX
+sas-cli backup --path=/tmp/
+
+.EE
+.SH HISTORY
+.PP
+February 2024, Originally compiled by SAS Team based on source material and internal work.

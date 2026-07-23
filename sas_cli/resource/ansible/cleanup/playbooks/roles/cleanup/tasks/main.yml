@@ -1,0 +1,50 @@
+- name: Clean docker system
+  ansible.builtin.shell:
+    cmd: "docker system prune --filter label!=do.not.remove --force"
+
+- name: Remove un-used docker volumes
+  ansible.builtin.shell:
+    cmd: "docker volume prune -f"
+
+#- name: Remove un-used docker configs
+#  ansible.builtin.shell:
+#    cmd: "docker config rm $(docker config ls -q) >/dev/null 2>&1"
+#  ignore_errors: true
+#
+#- name: Remove un-used docker secrets
+#  ansible.builtin.shell:
+#    cmd: "docker secret rm $(docker secret ls -q) >/dev/null 2>&1"
+#  ignore_errors: true
+
+- name: Clean system journal older then 4 days
+  ansible.builtin.shell:
+    cmd: "journalctl --vacuum-time=4d"
+
+- name: Remove old Logs
+  ansible.builtin.shell:
+    cmd: "rm -rf /var/log/*.log-*"
+
+- name: Remove useless packages from the cache on Debian
+  ansible.builtin.apt:
+    autoclean: yes
+  when:
+    - ansible_facts['os_family'] == "Debian"
+
+- name: Remove useless packages from the cache
+  ansible.builtin.apt:
+    autoclean: yes
+  when:
+    - ansible_facts['os_family'] == "Debian"
+
+- name: Remove dependencies that are no longer required and purge their configuration files
+  ansible.builtin.apt:
+    autoremove: yes
+    purge: true
+  when:
+    - ansible_facts['os_family'] == "Debian"
+
+- name: Run the equivalent of "apt-get clean" as a separate step
+  ansible.builtin.apt:
+    clean: yes
+  when:
+    - ansible_facts['os_family'] == "Debian"

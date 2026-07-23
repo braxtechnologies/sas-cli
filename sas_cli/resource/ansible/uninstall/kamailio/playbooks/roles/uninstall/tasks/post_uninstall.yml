@@ -1,0 +1,61 @@
+---
+# Post-uninstall tasks and service updates
+- name: Stop Filebeat service for SAS Logs UI
+  ansible.builtin.shell: "docker service update --force --replicas=0 -d logs_filebeat"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+
+- name: Remove Kamailio logs menu from SAS
+  ansible.builtin.shell: "docker service update --force -d --env-rm='KAMAILIO_ENABLED' sas_sas"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+
+- name: Notify the SAS console that Kamailio was removed
+  ansible.builtin.shell: "docker service update --force -d --env-rm='KAMAILIO_ENABLED' sas_console"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+
+- name: Restart docker service to clean up any remaining containers
+  ansible.builtin.systemd_service:
+    state: restarted
+    name: docker
+
+# Commented firewall restart - uncomment if firewall rules were modified
+#- name: Restart firewalld service
+#  ansible.builtin.systemd_service:
+#    state: restarted
+#    name: firewalld
+
+- name: Verify removal completion
+  block:
+    - name: Check if VOIP stack still exists
+      shell: "docker stack ls --format '{{ docker_format }}' | grep -w voip"
+      vars:
+        docker_format: "{{.Name}}"
+      register: remaining_stack
+      changed_when: false
+      failed_when: false
+
+    - name: Check if RTPEngine service still exists
+      systemd:
+        name: rtpengine
+      register: remaining_service
+      failed_when: false
+
+    - name: Display removal status
+      debug:
+        msg:
+          - "=== VOIP Uninstall Summary ==="
+          - "Docker Stack: {{ 'Removed' if remaining_stack.rc != 0 else 'Still Present' }}"
+          - "RTPEngine Service: {{ 'Removed' if remaining_service.status is not defined else 'Still Present' }}"
+          - "Directories: Cleaned up"
+          - "Cron Jobs: Removed"
+          - "Configuration Files: Removed"
+
+    - name: Warn about remaining components
+      debug:
+        msg: "WARNING: Some components may still be present. Manual cleanup may be required."
+      when: remaining_stack.rc == 0 or remaining_service.status is defined

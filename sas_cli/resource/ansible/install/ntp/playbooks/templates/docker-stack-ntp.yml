@@ -1,0 +1,38 @@
+version: '3.5'
+
+services:
+  crony:
+    image: {{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/chrony:release-3.10.0
+    ports:
+      - "123:123"
+    networks:
+      - ntp_network
+    environment:
+      - NTP_SERVERS="time.cloudflare.com,time.google.com,time.apple.com,time.facebook.com,time.windows.com,pool.ntp.org"
+      - LOG_LEVEL=0
+    healthcheck:
+      test: 'chronyc tracking || exit 1'
+      interval: 30s
+      start_period: 15s
+      timeout: 7s
+      retries: 3
+    deploy:
+      mode: replicated
+      replicas: 1
+      update_config:
+        parallelism: 2
+        delay: 10s
+        order: start-first
+        failure_action: rollback
+      restart_policy:
+        condition: any
+        delay: 5s
+        max_attempts: 3
+        window: 60s
+      placement:
+        constraints: [ node.role == manager ]
+
+networks:
+  ntp_network:
+    driver: overlay
+    attachable: true

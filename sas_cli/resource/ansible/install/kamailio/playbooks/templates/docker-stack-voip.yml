@@ -1,0 +1,196 @@
+version: '3.5'
+
+services:
+  kamailio:
+    image: {{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/kamailio:{{ KAMAILIO_VERSION }}
+    secrets:
+      - ldap-password-{{ SECRET_VERSION }}
+      - primary-password-{{ SECRET_VERSION }}
+    volumes:
+      - type: bind
+        source: /var/log/sas/kamailio
+        target: /var/log/kamailio
+      - type: bind
+        source: /etc/ssl/letsencrypt
+        target: /etc/ssl/letsencrypt
+      - type: bind
+        source: /etc/ssl/selfsigned
+        target: /etc/ssl/selfsigned
+      - /etc/localtime:/etc/localtime:ro
+    environment:
+      - DB_MODE=WITH_PGSQL
+      - DB_PORT=5432
+      - DB_HOST={{ LOCAL_IP }}
+      - DB_USER=primaryuser
+      - DB_PASS_FILE=/run/secrets/primary-password-{{ SECRET_VERSION }}
+      - DB_NAME=kamailio
+      - PUBLIC_IP={{ PUBLIC_IP }}
+      - CONTAINER_IP={{ LOCAL_IP }}
+      - VOIP_AD_IP={{ LOCAL_IP }}
+      - VOIP_AD_PASS_FILE=/run/secrets/ldap-password-{{ SECRET_VERSION }}
+      - VOIP_AD_DN=dc=Manager,dc=Private
+      - VOIP_AD_USER=cn=admin,dc=Manager,dc=Private
+      - VOIP_AD_FILTER="(\&(objectClass=inetorgperson)(mail=PLACEHOLDER_USER))"
+      - HOST_DOMAIN={{ DOMAIN }}
+      - PROXY_MODE=RTP_PROXY
+      - HOMER_HOST=sip:{{ LOCAL_IP }}:9060
+      - XMLRPC_SRC_HOST=10.0
+      - RTPENGINE_HOST="udp:{{ LOCAL_IP }}:60000"
+      - NETWORK_INTERFACE=eth0
+      - DEBUG_MODE=2
+      - LOG_STDERROR=yes #no
+      - FORK=yes
+      - TLS_METHOD=TLSv1+
+    healthcheck:
+      test: "kamctl uptime | grep uptime || exit 1"
+      interval: 30s
+      start_period: 30s
+      timeout: 7s
+      retries: 3
+    deploy:
+      replicas: 1
+      mode: replicated
+      update_config:
+        parallelism: 1
+        delay: 10s
+        order: stop-first
+        failure_action: rollback
+      placement:
+        constraints:
+          - node.role == manager
+      restart_policy:
+        condition: any
+        delay: 5s
+        max_attempts: 3
+        window: 60s
+    cap_add:
+      - NET_ADMIN
+    networks:
+      - kamailio-network
+
+  pg_primary:
+    hostname: pg_primary
+    image: postgres:{{ KAMAILIO_DATABASE_VERSION }}
+    secrets:
+      - source: primary-password-{{ SECRET_VERSION }}
+        target: primary-password
+        mode: 0400
+    environment:
+      POSTGRES_USER: primaryuser
+      POSTGRES_PASSWORD_FILE: /run/secrets/primary-password
+      POSTGRES_DB: kamailio
+      PGDATA: /var/lib/postgresql/data/pgdata
+      TZ: UTC
+    command:
+      - postgres
+      - -c
+      - max_connections=3000
+      - -c
+      - shared_buffers=256MB
+      - -c
+      - wal_level=minimal
+      - -c
+      - max_wal_senders=0
+      - -c
+      - listen_addresses=*
+      - -c
+      - port=5432
+    configs:
+      - source: kamailio.sql-{{ SAS_VERSION }}
+        target: /docker-entrypoint-initdb.d/10-kamailio.sql
+        mode: 0444
+    volumes:
+      - type: bind
+        source: /opt/sas/voip/postgresql
+        target: /var/lib/postgresql/data
+    networks:
+      - kamailio-network
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -h 127.0.0.1 -p 5432 -U primaryuser -d kamailio
+      interval: 30s
+      start_period: 30s
+      timeout: 7s
+      retries: 3
+    stop_grace_period: 1m
+    deploy:
+      mode: replicated
+      replicas: 1
+      endpoint_mode: dnsrr
+      resources:
+        limits:
+          memory: 2G
+        reservations:
+          memory: 512M
+      update_config:
+        parallelism: 1
+        delay: 10s
+        order: stop-first
+        failure_action: rollback
+      restart_policy:
+        condition: any
+        delay: 5s
+        window: 60s
+      placement:
+        constraints:
+          - node.role == manager
+
+  pg_backup:
+    hostname: pg_backup
+    image: postgres:{{ KAMAILIO_DATABASE_VERSION }}
+    depends_on:
+      - pg_primary
+    secrets:
+      - source: primary-password-{{ SECRET_VERSION }}
+        target: primary-password
+        mode: 0400
+    environment:
+      PGHOST: "{{ LOCAL_IP }}"
+      PGPORT: "5432"
+      PGUSER: primaryuser
+      PGDATABASE: kamailio
+      PGPASSWORD_FILE: /run/secrets/primary-password
+      RETENTION_DAYS: "7"
+      TZ: UTC
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -eu
+        export PGPASSWORD="$$(cat "$$PGPASSWORD_FILE")"
+        ts="$$(date -u +%Y%m%dT%H%M%SZ)"
+        out="/backups/kamailio-$${ts}.dump"
+        pg_dump --format=custom --compress=9 --file="$$out.part" "$$PGDATABASE"
+        mv "$$out.part" "$$out"
+        find /backups -maxdepth 1 -type f -name 'kamailio-*.dump' -mtime +$${RETENTION_DAYS} -delete
+        echo "[backup] done: $$out"
+    volumes:
+      - type: bind
+        source: /opt/sas/voip/backups/postgresql
+        target: /backups
+    networks:
+      - kamailio-network
+    deploy:
+      mode: replicated
+      replicas: 1
+      restart_policy:
+        condition: none
+      placement:
+        constraints:
+          - node.role == manager
+
+secrets:
+  primary-password-{{ SECRET_VERSION }}:
+    external: true
+  ldap-password-{{ SECRET_VERSION }}:
+    external: true
+
+configs:
+  kamailio.sql-{{ SAS_VERSION }}:
+    external: true
+
+networks:
+  kamailio-network:
+    external: true
+    name: host

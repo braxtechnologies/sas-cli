@@ -1,0 +1,31 @@
+---
+# Common RTPEngine configuration removal (applies to all distributions)
+- name: Remove cleanup-iptables-rtpengine cron job
+  ansible.builtin.cron:
+    name: "cleanup-iptables-rtpengine"
+    state: absent
+
+- name: Run final cleanup of iptables rtpengine rules
+  ansible.builtin.shell: /usr/local/bin/cleanup-iptables-rtpengine.sh
+  ignore_errors: true
+
+- name: Remove cleanup-iptables-rtpengine.sh script
+  ansible.builtin.file:
+    path: /usr/local/bin/cleanup-iptables-rtpengine.sh
+    state: absent
+
+- name: Remove rtpengine configuration symbolic link
+  ansible.builtin.file:
+    path: /etc/rtpengine/rtpengine.conf
+    state: absent
+
+- name: Remove rtpengine configuration from SAS directory
+  ansible.builtin.file:
+    path: /etc/sas/rtpengine.conf
+    state: absent
+
+- name: Remove rtpengine configuration directory if empty
+  ansible.builtin.file:
+    path: /etc/rtpengine
+    state: absent
+  ignore_errors: true

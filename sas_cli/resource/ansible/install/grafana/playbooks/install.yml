@@ -1,0 +1,7 @@
+---
+- name: Install Grafana
+  hosts: local
+  vars_files:
+    - vars/main.yml
+  roles:
+    - install

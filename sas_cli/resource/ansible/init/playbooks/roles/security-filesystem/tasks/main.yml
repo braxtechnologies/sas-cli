@@ -1,0 +1,80 @@
+- name: Ensure mounting of cramfs filesystems is disabled.
+  ansible.builtin.lineinfile:
+    path: /etc/modprobe.d/cramfs.conf
+    line: install cramfs /bin/true
+    create: yes
+
+- name: Ensure mounting of squashfs filesystems is disabled.
+  ansible.builtin.lineinfile:
+    path: /etc/modprobe.d/squashfs.conf
+    line: install squashfs /bin/true
+    create: yes
+
+- name: Ensure mounting of udf filesystems is disabled.
+  ansible.builtin.lineinfile:
+    path: /etc/modprobe.d/udf.conf
+    line: install udf /bin/true
+    create: yes
+
+########################################################
+#  TODO: VULTR  /boot/efi as vfat                      #
+########################################################
+#- name: Ensure mounting of FAT filesystems is disabled.
+#  ansible.builtin.blockinfile:
+#    path: /etc/modprobe.d/vfat.conf
+#    state: present
+#    create: yes
+#    block: |
+#      install fat /bin/true
+#      install vfat /bin/true
+#      install msdos /bin/true
+
+- name: Disable USB Storage.
+  ansible.builtin.lineinfile:
+    path: /etc/modprobe.d/usb-storage.conf
+    line: install usb-storage /bin/true
+    create: yes
+
+- name: Ensure sudo commands use pty. Create /etc/sudoers.d/sudoers file.
+  ansible.builtin.lineinfile:
+    path: /etc/sudoers.d/sudoers
+    line: Defaults use_pty
+    create: yes
+
+- name: Ensure sudo log file exists. Create /var/log/sudo.log file.
+  ansible.builtin.file:
+    path: /var/log/sudo.log
+    state: touch
+    mode: '0644'
+    owner: root
+    group: root
+    modification_time: preserve
+    access_time: preserve
+
+- name: Ensure sudo log file exists. Add  /etc/sudoers.d/sudoers file.
+  ansible.builtin.lineinfile:
+    path: /etc/sudoers.d/sudoers
+    line: Defaults logfile=/var/log/sudo.log
+    state: present
+
+- name: Ensure /dev/shm is configured - fstab. Ensure noexec option set on /dev/shm partition.
+  ansible.builtin.lineinfile:
+    path: /etc/fstab
+    state: present
+    regexp: '^tmpfs /dev/shm tmpfs'
+    line: 'tmpfs /dev/shm tmpfs defaults,noexec,nodev,nosuid 0 0'
+    validate: mount -fav -T%s
+
+- name: 'Ensure nodev option set on /home partition. Add nodev'
+  ansible.builtin.lineinfile:
+    path: /etc/fstab
+    backup: yes
+    backrefs: yes
+    regexp: '^(\S+\s+/home\s+\S+\s+)(?!(?:\S*,)?nodev(?:,\S*)?\s+)(\S+)(\s+.+)$'
+    line: '\1nodev,\2\3'
+    validate: mount -fav -T%s
+  register: fstab
+
+- name: 'Ensure nodev option set on /home partition. Remount if needed'
+  ansible.builtin.command: 'mount {{ point }} -o remount'
+  when: fstab.changed

@@ -1,0 +1,176 @@
+######################## Filebeat Configuration ############################
+
+#=========================== Filebeat inputs =============================
+
+filebeat.inputs:
+  - type: log
+    enabled: true
+    encoding: plain
+    include_lines: [ '\.*RuntimeException*', '\.*DocumentException*', '\.*fatalError*', '\.*ExportException*', '\.*BindException*', '\.*PacketException*']
+    fields_under_root: true
+    scan_frequency: 30s
+    multiline.pattern: ^\d{4,4}.\d{1,2}.\d{1,2}[[:space:]].\d{1,2}:.\d{1,2}:.\d{1,2}[[:space:]]
+    multiline.negate: true
+    multiline.match: after
+    multiline.max_lines: 100
+    max_bytes: 10485760
+    index: "${ELASTIC_INDEX_OPENFIRE:logstash-openfire}-%{+yyyy.MM.dd}"
+    paths:
+      - /var/log/external_logs/openfire/warn.log
+    fields:
+      app: "openfire"
+      level: "WARNING"
+      type: "logs"
+
+  - type: log
+    enabled: true
+    encoding: plain
+    include_lines: [ '\.*RuntimeException*', '\.*DocumentException*', '\.*fatalError*', '\.*ExportException*', '\.*BindException*', '\.*PacketException*']
+    fields_under_root: true
+    scan_frequency: 30s
+    multiline.pattern: ^\d{4,4}.\d{1,2}.\d{1,2}[[:space:]].\d{1,2}:.\d{1,2}:.\d{1,2}[[:space:]]
+    multiline.negate: true
+    multiline.match: after
+    multiline.max_lines: 100
+    max_bytes: 10485760
+    index: "${ELASTIC_INDEX_OPENFIRE:logstash-openfire}-%{+yyyy.MM.dd}"
+    paths:
+      - /var/log/external_logs/openfire/info.log
+    fields:
+      app: "openfire"
+      level: "INFO"
+      type: "logs"
+
+  - type: log
+    enabled: true
+    encoding: plain
+    include_lines: [ '\.*RuntimeException*', '\.*DocumentException*', '\.*fatalError*', '\.*ExportException*', '\.*BindException*', '\.*PacketException*']
+    fields_under_root: true
+    scan_frequency: 30s
+    multiline.pattern: ^\d{4,4}.\d{1,2}.\d{1,2}[[:space:]].\d{1,2}:.\d{1,2}:.\d{1,2}[[:space:]]
+    multiline.negate: true
+    multiline.match: after
+    multiline.max_lines: 100
+    max_bytes: 10485760
+    index: "${ELASTIC_INDEX_OPENFIRE:logstash-openfire}-%{+yyyy.MM.dd}"
+    paths:
+      - /var/log/external_logs/openfire/error.log
+    fields:
+      app: "openfire"
+      level: "ERROR"
+      type: "logs"
+
+  - type: log
+    enabled: true
+    encoding: plain
+    include_lines: [ '\.*RuntimeException*', '\.*DocumentException*', '\.*fatalError*', '\.*ExportException*', '\.*BindException*', '\.*PacketException*']
+    fields_under_root: true
+    scan_frequency: 30s
+    multiline.pattern: ^\d{4,4}.\d{1,2}.\d{1,2}[[:space:]].\d{1,2}:.\d{1,2}:.\d{1,2}[[:space:]]
+    multiline.negate: true
+    multiline.match: after
+    multiline.max_lines: 100
+    max_bytes: 10485760
+    index: "${ELASTIC_INDEX_OPENFIRE:logstash-openfire}-%{+yyyy.MM.dd}"
+    paths:
+      - /var/log/external_logs/openfire/debug.log
+    fields:
+      app: "openfire"
+      level: "DEBUG"
+      type: "logs"
+
+  - type: log
+    enabled: true
+    encoding: plain
+    include_lines: [ '\.*DEBUG*' ]
+    fields_under_root: true
+    scan_frequency: 30s
+    multiline.pattern: ^[a-zA-Z]{3}[[:space:]]*\d{1,2}[[:space:]].\d{1,2}:.\d{1,2}:.\d{1,2}[[:space:]]
+    multiline.negate: true
+    multiline.match: after
+    multiline.max_lines: 100
+    max_bytes: 10485760
+    index: "${ELASTIC_INDEX_KAMAILIO:logstash-kamailio}-%{+yyyy.MM.dd}"
+    paths:
+      - /var/log/external_logs/kamailio/kamailio.log
+    fields:
+      app: "kamailio"
+      level: "DEBUG"
+      type: "logs"
+
+  - type: log
+    enabled: true
+    encoding: plain
+    include_lines: [ '\.*ERROR*', '\.*CRITICAL*' ]
+    fields_under_root: true
+    scan_frequency: 30s
+    multiline.pattern: ^[a-zA-Z]{3}[[:space:]]*\d{1,2}[[:space:]].\d{1,2}:.\d{1,2}:.\d{1,2}[[:space:]]
+    multiline.negate: true
+    multiline.match: after
+    multiline.max_lines: 100
+    max_bytes: 10485760
+    index: "${ELASTIC_INDEX_KAMAILIO:logstash-kamailio}-%{+yyyy.MM.dd}"
+    paths:
+      - /var/log/external_logs/kamailio/kamailio.log
+    fields:
+      app: "kamailio"
+      level: "ERROR"
+      type: "logs"
+
+  - type: log
+    enabled: true
+    encoding: plain
+    include_lines: [ '\.*WARNING*', '\.*NOTICE*' ]
+    fields_under_root: true
+    scan_frequency: 30s
+    multiline.pattern: ^[a-zA-Z]{3}[[:space:]]*\d{1,2}[[:space:]].\d{1,2}:.\d{1,2}:.\d{1,2}[[:space:]]
+    multiline.negate: true
+    multiline.match: after
+    multiline.max_lines: 100
+    max_bytes: 10485760
+    index: "${ELASTIC_INDEX_KAMAILIO:logstash-kamailio}-%{+yyyy.MM.dd}"
+    paths:
+      - /var/log/external_logs/kamailio/kamailio.log
+    fields:
+      app: "kamailio"
+      level: "INFO"
+      type: "logs"
+
+#========================= Filebeat global options ============================
+
+#================================ General ======================================
+
+name: "${DOMAIN}"
+tags: [ "securebox" ]
+fields:
+  env: production
+
+#================================ Outputs ======================================
+
+
+#-------------------------- Elasticsearch output -------------------------------
+
+output.elasticsearch:
+  enabled: true
+  hosts: [ "${ELASTIC_SERVER}:${ELASTIC_PORT}" ]
+  protocol: "http"
+  worker: 1
+  max_retries: 3
+  timeout: 90
+  ssl.enabled: false
+  compression_level: 1
+  escape_html: true
+  index: "logstash-%{[fields.app]}-%{+yyyy.MM.dd}"
+
+#================================ HTTP Endpoint ======================================
+
+http.enabled: false
+
+#================================ Template ======================================
+
+setup.template.enabled: true
+setup.template.type: index
+setup.template.name: "${ELASTIC_INDEX_DOCKER:logstash-docker}"
+setup.template.pattern: "${ELASTIC_INDEX_DOCKER:logstash-docker}-*"
+
+queue.disk.max_size: 10GB

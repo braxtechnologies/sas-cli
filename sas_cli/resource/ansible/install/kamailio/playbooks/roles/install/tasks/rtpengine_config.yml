@@ -1,0 +1,50 @@
+---
+# Common RTPEngine configuration tasks (applies to all distributions)
+- name: Copy rtpengine.conf to /etc/sas/rtpengine.conf
+  ansible.builtin.template:
+    src: "rtpengine/rtpengine.conf"
+    dest: "/etc/sas/rtpengine.conf"
+    owner: sas
+    group: sas
+    mode: '0644'
+
+- name: Copy cleanup-iptables-rtpengine.sh to /usr/local/bin/ with execute permission
+  ansible.builtin.template:
+    src: "rtpengine/cleanup-iptables-rtpengine.sh"
+    dest: "/usr/local/bin/cleanup-iptables-rtpengine.sh"
+    owner: sas
+    group: sas
+    mode: '0755'
+
+- name: Remove original rtpengine.conf
+  ansible.builtin.file:
+    path: /etc/rtpengine/rtpengine.conf
+    state: absent
+
+- name: Create symbolic link for rtpengine.conf
+  ansible.builtin.file:
+    src: /etc/sas/rtpengine.conf
+    dest: /etc/rtpengine/rtpengine.conf
+    owner: sas
+    group: sas
+    state: link
+
+- name: Stop RTPEngine service
+  ansible.builtin.systemd:
+    state: stopped
+    name: rtpengine
+
+- name: Start RTPEngine service with new configuration
+  ansible.builtin.systemd:
+    state: started
+    name: rtpengine
+    enabled: yes
+
+- name: Ensure cleanup-iptables-rtpengine cron job runs every 5 minutes
+  ansible.builtin.cron:
+    name: "cleanup-iptables-rtpengine"
+    minute: "*/5"
+    job: "/usr/local/bin/cleanup-iptables-rtpengine.sh"
+
+- name: Run initial cleanup of iptables rtpengine rules
+  ansible.builtin.shell: /usr/local/bin/cleanup-iptables-rtpengine.sh

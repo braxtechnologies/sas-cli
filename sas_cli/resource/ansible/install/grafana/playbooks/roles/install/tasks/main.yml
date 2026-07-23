@@ -1,0 +1,184 @@
+- name: Check /opt/sas/grafana directory
+  file:
+    path: "{{ item }}"
+    state: directory
+    mode: 0755
+    owner: sas
+    group: sas
+  loop:
+    - /opt/sas/deploy/config
+
+- name: Copy configs to tmp folder
+  copy:
+    src: "{{ item }}"
+    dest: "/opt/sas/deploy/{{ item }}"
+    mode: 0755
+    owner: sas
+    group: sas
+  loop:
+    - exporter.env
+    - swarm_node.rules.yml
+    - swarm_task.rules.yml
+  no_log: "{{ not sas_debug_mode | default(false) }}"
+
+- name: Generate SAS alert token
+  ansible.builtin.copy:
+    dest: /opt/sas/deploy/sasAlertToken
+    content: "{{ lookup('ansible.builtin.password', '/dev/null length=64 chars=ascii_letters,digits') }}"
+    mode: 0600
+    owner: sas
+    group: sas
+  no_log: "{{ not sas_debug_mode | default(false) }}"
+
+- name: List existing Docker secrets
+  ansible.builtin.shell: "docker secret ls --format {% raw %}'{{.Name}}'{% endraw %}"
+  register: existing_secrets
+  changed_when: false
+
+- name: Create SAS alert secret
+  community.docker.docker_secret:
+    name: "sas-token-{{ SECRET_VERSION }}"
+    data_src: /opt/sas/deploy/sasAlertToken
+    state: present
+  when: "'sas-token-' + SECRET_VERSION not in existing_secrets.stdout_lines"
+
+- name: Copy templates to tmp folder
+  ansible.builtin.template:
+    src: "{{ item }}"
+    dest: "/opt/sas/deploy/{{ item }}"
+    owner: sas
+    group: sas
+    mode: '0644'
+  loop:
+    - docker-stack-grafana.yml
+    - haproxy.cfg
+    - config/haproxy.cfg
+    - config/haproxy-dockerd.cfg
+
+- name: List existing Docker configs
+  ansible.builtin.shell: "docker config ls --format {% raw %}'{{.Name}}'{% endraw %}"
+  register: existing_configs
+  changed_when: false
+
+- name: Create config for Grafana - grafana-haproxy.cfg
+  community.docker.docker_config:
+    name: "grafana-haproxy.cfg-{{ SAS_VERSION }}"
+    data_src: /opt/sas/deploy/config/haproxy.cfg
+    state: present
+  when: "'grafana-haproxy.cfg-' + SAS_VERSION not in existing_configs.stdout_lines"
+
+- name: Create config for Grafana - grafana-haproxy-dockerd.cfg
+  community.docker.docker_config:
+    name: "grafana-haproxy-dockerd.cfg-{{ SAS_VERSION }}"
+    data_src: /opt/sas/deploy/config/haproxy-dockerd.cfg
+    state: present
+  when: "'grafana-haproxy-dockerd.cfg-' + SAS_VERSION not in existing_configs.stdout_lines"
+
+- name: Create config for Grafana - grafana-node-rules
+  community.docker.docker_config:
+    name: "grafana-node-rules-{{ SAS_VERSION }}"
+    data_src: /opt/sas/deploy/swarm_node.rules.yml
+    state: present
+  when: "'grafana-node-rules-' + SAS_VERSION not in existing_configs.stdout_lines"
+
+- name: Create config for Grafana - grafana-task-rules
+  community.docker.docker_config:
+    name: "grafana-task-rules-{{ SAS_VERSION }}"
+    data_src: /opt/sas/deploy/swarm_task.rules.yml
+    state: present
+  when: "'grafana-task-rules-' + SAS_VERSION not in existing_configs.stdout_lines"
+
+- name: Pull Images
+  community.docker.docker_image:
+    name: "{{ item }}"
+    source: pull
+    pull:
+      platform: amd64
+  loop:
+    - "{{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/haproxy:release-3.13.5"
+    - "{{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/prometheus:{{ PROMETHEUS_VERSION }}"
+    - "{{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/node-exporter:{{ NODE_EXPORTER_VERSION }}"
+    - cloudflare/unsee:v0.9.2
+    - "{{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/alertmanager:{{ ALERTMANAGER_VERSION }}"
+    - "{{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/grafana:{{ GRAFANA_VERSION }}"
+    - gcr.io/cadvisor/cadvisor:v0.51.0
+    - "{{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/haproxy:release-3.13.5"
+
+- name: Deploy Grafana Stack
+  community.docker.docker_stack:
+    state: present
+    name: grafana
+    compose:
+      - /opt/sas/deploy/docker-stack-grafana.yml
+    with_registry_auth: yes
+    resolve_image: changed
+    prune: true
+
+- name: Remove temporary stack files
+  ansible.builtin.file:
+    path: "/opt/sas/deploy/{{ item }}"
+    state: absent
+  loop:
+    - exporter.env
+    - sasAlertToken
+    - swarm_node.rules.yml
+    - swarm_task.rules.yml
+    - docker-stack-grafana.yml
+    - config/haproxy.cfg
+    - config/haproxy-dockerd.cfg
+    - config
+
+####### config and restart proxy ########
+- name: Add grafana front-end to HAproxy config
+  ansible.builtin.lineinfile:
+    path: /opt/sas/deploy/haproxy.cfg
+    state: present
+    regexp: '#grafana_frontend'
+    line: '    use_backend monitoring_backend if { path /monitoring } or { path_beg /monitoring/ }'
+
+- name: Add grafana back-end to HAproxy config
+  ansible.builtin.blockinfile:
+    path: /opt/sas/deploy/haproxy.cfg
+    state: present
+    create: yes
+    marker: "# {mark} ANSIBLE MANAGED BLOCK for Grafana"
+    insertafter: "#grafana_backend"
+    block: |
+      backend monitoring_backend
+          mode http
+          timeout server 600s
+          option  forwardfor
+          option  http-keep-alive
+          http-request set-path %[path,regsub(^/monitoring/?,/)]
+          server grafana ${LOCAL_IP}:3000
+
+- name: Refresh existing Docker configs list
+  ansible.builtin.shell: "docker config ls --format {% raw %}'{{.Name}}'{% endraw %}"
+  register: existing_configs
+  changed_when: false
+
+- name: Create config for HAProxy - haproxy.cfg
+  community.docker.docker_config:
+    name: "{{ PREVIOUS_CONFIG }}-grafana"
+    data_src: /opt/sas/deploy/haproxy.cfg
+    state: present
+  when: "PREVIOUS_CONFIG + '-grafana' not in existing_configs.stdout_lines"
+
+- name: "Force update proxy_proxy"
+  ansible.builtin.shell: "docker service update --force --config-rm {{ PREVIOUS_CONFIG }} --config-add source={{ PREVIOUS_CONFIG }}-grafana,target=/usr/local/etc/haproxy/haproxy.cfg,mode=0440 proxy_proxy"
+  args:
+    executable: /bin/bash
+
+- name: "Add logs menu for monitoring to SAS"
+  ansible.builtin.shell: "docker service update --force -d --env-add='GRAFANA_ENABLED=true' sas_sas"
+  args:
+    executable: /bin/bash
+
+- name: Remove temporary haproxy.cfg file
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /opt/sas/deploy/haproxy.cfg
+    - /opt/sas/deploy/config
+####### config and restart proxy ########

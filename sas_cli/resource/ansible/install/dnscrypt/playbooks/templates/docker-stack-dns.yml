@@ -1,0 +1,40 @@
+version: '3.5'
+
+networks:
+  dns-network:
+    driver: overlay
+    attachable: true
+
+configs:
+  dnscrypt-proxy.toml-{{ SAS_VERSION }}:
+    external: true
+
+services:
+  dnscrypt:
+    image: {{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/dns-crypt:release-3.10.0
+    environment:
+      - TZ=EEST
+    configs:
+      - source: dnscrypt-proxy.toml-{{ SAS_VERSION }}
+        target: /config/dnscrypt-proxy.toml
+    ports:
+      - "53:5053/tcp"
+      - "53:5053/udp"
+    networks:
+      - dns-network
+    deploy:
+      mode: replicated
+      replicas: 1
+      placement:
+        constraints: [ node.role == manager ]
+      restart_policy:
+        condition: any
+        delay: 5s
+        max_attempts: 3
+        window: 60s
+      update_config:
+        parallelism: 1
+        delay: 10s
+        monitor: 60s
+        order: start-first
+        failure_action: rollback

@@ -1,0 +1,26 @@
+---
+# Linux Mint-specific RTPEngine removal (Official repository version)
+- name: Stop RTPEngine service (Linux Mint Official)
+  systemd:
+    name: rtpengine
+    state: stopped
+    enabled: no
+  ignore_errors: true
+
+- name: Remove rtpengine package for Linux Mint (Official)
+  ansible.builtin.apt:
+    name: rtpengine
+    state: absent
+    purge: yes
+    autoremove: yes
+
+- name: Remove modified systemd service file changes (Linux Mint Official)
+  ansible.builtin.lineinfile:
+    path: /lib/systemd/system/rtpengine.service
+    regexp: '^#AmbientCapabilities='
+    state: absent
+  ignore_errors: true
+
+- name: Reload systemd daemon after RTPEngine removal (Linux Mint Official)
+  systemd:
+    daemon_reload: yes

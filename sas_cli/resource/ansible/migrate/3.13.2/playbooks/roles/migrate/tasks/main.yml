@@ -1,0 +1,103 @@
+################################# SAS Update  #####################################
+- name: SAS - Pull code image for SAS
+  community.docker.docker_image:
+    name: "{{ item }}"
+    source: pull
+    pull:
+      platform: amd64
+  loop:
+    - "{{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/sas-code:{{ SAS_CODE_VERSION }}"
+
+- name: SAS - STOP SAS services
+  ansible.builtin.shell: "docker service update {{ item }} --force -d --replicas=0"
+  args:
+    executable: /bin/bash
+  loop:
+    - sas_console
+    - sas_sas
+    - sas_api
+  ignore_errors: true
+
+- name: SAS - Update a code for the SAS
+  ansible.builtin.shell: "docker service update sas_code --force -d --image={{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/sas-code:{{ SAS_CODE_VERSION }}"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+
+- name: SAS - Waiting for success code update
+  ansible.builtin.shell: /usr/local/bin/dockerServiceStatus sas_code
+
+- name: SAS - Start SAS services
+  ansible.builtin.shell: "docker service update {{ item }} --force -d --replicas=1"
+  args:
+    executable: /bin/bash
+  loop:
+    - sas_console
+    - sas_sas
+    - sas_api
+  ignore_errors: true
+
+- name: SAS - Waiting for success SAS service
+  ansible.builtin.shell: "/usr/local/bin/dockerServiceStatus {{ item }} Running"
+  loop:
+    - sas_sas
+    - sas_api
+
+- name: GENERAL - update SAS version in the main configuration
+  ansible.builtin.lineinfile:
+    path: "{{ MAIN_CONFIG_FILE }}"
+    state: present
+    regexp: "^sas_version ="
+    line: "sas_version = {{ SAS_VERSION }}"
+
+- name: GENERAL - update SAS Code Version in the main configuration
+  ansible.builtin.lineinfile:
+    path: "{{ MAIN_CONFIG_FILE }}"
+    state: present
+    regexp: "^sas_code_version ="
+    line: "sas_code_version = {{ SAS_CODE_VERSION }}"
+
+################################# Docker Updates ##################################
+- name: DOCKER - Copy Install script
+  copy:
+    src: "docker.sh"
+    dest: /tmp/docker.sh
+    mode: 0755
+
+- name: DOCKER - Update docker
+  ansible.builtin.shell:
+    cmd: export VERSION="{{ DOCKER_VERSION }}" && export DOWNLOAD_URL=https://download.docker.com && /tmp/docker.sh
+    chdir: /tmp/
+
+- name: DOCKER - Enable docker service
+  ansible.builtin.systemd_service:
+    name: docker
+    enabled: yes
+    masked: no
+
+- name: DOCKER-COMPOSE - Update docker-compose
+  get_url:
+    url: "https://github.com/docker/compose/releases/download/v{{ COMPOSE_VERSION }}/docker-compose-Linux-x86_64"
+    dest: /usr/local/bin/docker-compose
+    force: true
+    owner: root
+    mode: 0755
+
+- name: GENERAL - update Docker version in the main configuration
+  ansible.builtin.lineinfile:
+    path: "{{ MAIN_CONFIG_FILE }}"
+    state: present
+    regexp: "^docker_version ="
+    line: "docker_version = {{ DOCKER_VERSION }}"
+
+- name: GENERAL - update Docker Compose version in the main configuration
+  ansible.builtin.lineinfile:
+    path: "{{ MAIN_CONFIG_FILE }}"
+    state: present
+    regexp: "^compose_version ="
+    line: "compose_version = {{ COMPOSE_VERSION }}"
+
+- name: GENERAL - update docker.sh file for the sas-cli init task
+  copy:
+    src: "docker.sh"
+    dest: "{{ MAIN_FOLDER }}/init/playbooks/roles/install-docker/files/docker.sh"

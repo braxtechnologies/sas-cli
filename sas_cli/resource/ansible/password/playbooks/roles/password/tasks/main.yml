@@ -1,0 +1,6 @@
+- name: "Update password for account {{ USERNAME }}"
+  ansible.builtin.shell: "docker exec sas_console.1.$(docker service ps -f 'name=sas_console.1' sas_console -q --no-trunc | head -n1) /bin/bash -c 'export SAS_DB_PREFIX={{ SAS_DB_PREFIX }} && export SAS_DB_PASS=$(cat $SAS_DB_PASS_FILE) && /var/www/shell selfService resetPassword --userName={{ USERNAME }} --password={{ PASSWORD }}'"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+  no_log: "{{ not sas_debug_mode | default(false) }}"

@@ -1,0 +1,102 @@
+- name: Remove previous certbot container if exists
+  community.docker.docker_container:
+    name: certbot
+    state: absent
+  ignore_errors: true
+
+- name: Pull an image for certbot
+  community.docker.docker_image:
+    name: certbot/certbot
+    source: pull
+    pull:
+      platform: amd64
+
+- name: Start Certbot container
+  ansible.builtin.shell:
+    cmd: "docker run --publish 8888:8888 --name=certbot -v {{ CERT_FOLDER }}/etc:/etc/letsencrypt -v {{ CERT_FOLDER }}/lib:/var/lib/letsencrypt -v {{ CERT_FOLDER }}/logs:/var/log/letsencrypt certbot/certbot renew --standalone --non-interactive --preferred-challenges http --agree-tos --register-unsafely-without-email --http-01-port=8888"
+    chdir: /tmp/
+    executable: /bin/bash
+  register: certbot_run
+
+- name: Wait 20 seconds - certbot is still running
+  ansible.builtin.pause:
+    seconds: 20
+
+- name: Debug info about certbot request
+  ansible.builtin.debug:
+    var: certbot_run
+    verbosity: 0
+
+- name: Get info about certbot container
+  community.docker.docker_container_info:
+    name: certbot
+  register: certbot_info
+
+- name: Debug info about certbot request
+  ansible.builtin.debug:
+    var: certbot_info
+    verbosity: 0
+
+- name: Wait 30 seconds if certbot is still running
+  ansible.builtin.pause:
+    seconds: 30
+  when: certbot_info.container.State.Status == "running"
+
+- name: Verify that certificates are successfully requested
+  ansible.builtin.assert:
+    that:
+      - certbot_run.stdout is not search('Certificate not yet due for renewal')
+      - certbot_run.stdout is not search('No renewals were attempted')
+    fail_msg: "Warning. 'Certificate not yet due for renewal' or 'No renewals were attempted'"
+    success_msg: "Certificate was successfully renewed."
+  ignore_errors: true
+
+- name: Remove Certbot container
+  community.docker.docker_container:
+    name: certbot
+    state: absent
+
+- name: Secure permissions for letsencrypt folder (no world access; keys group-read)
+  ansible.builtin.shell: |
+    set -e
+    # Drop all world (other) access first — private keys must never be world-readable.
+    chmod -R o-rwx "{{ CERT_FOLDER }}"
+    find "{{ CERT_FOLDER }}" -type d -exec chmod 750 {} +
+    find "{{ CERT_FOLDER }}" -type f -exec chmod 640 {} +
+    find "{{ CERT_FOLDER }}/archive" -name 'privkey*.pem' -exec chmod 640 {} + 2>/dev/null || true
+    chown -R root:sas "{{ CERT_FOLDER }}" || true
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+
+- name: Force update proxy_proxy
+  ansible.builtin.shell: docker service update --force -d proxy_proxy
+  args:
+    executable: /bin/bash
+
+- name: Force update Openfire server
+  ansible.builtin.shell: docker service update --force -d openfire_server
+  args:
+    executable: /bin/bash
+  when: OPENFIRE_ENABLED | bool
+
+- name: Force update Kamailio Server
+  ansible.builtin.shell: docker service update --force -d voip_kamailio
+  args:
+    executable: /bin/bash
+  when: KAMAILIO_ENABLED | bool
+
+- name: Force update SAS Console
+  ansible.builtin.shell: docker service update --force -d sas_console
+  args:
+    executable: /bin/bash
+
+- name: Force update RabbitMQ
+  ansible.builtin.shell: docker service update --force -d sas_rabbitmq
+  args:
+    executable: /bin/bash
+
+- name: Force update OpenLdap
+  ansible.builtin.shell: docker service update --force -d sas_ldap
+  args:
+    executable: /bin/bash

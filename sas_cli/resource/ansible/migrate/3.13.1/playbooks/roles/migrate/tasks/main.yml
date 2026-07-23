@@ -1,0 +1,352 @@
+##################################### GENERAL #####################################
+- name: GENERAL - Install Zip
+  ansible.builtin.package:
+    name: "zip"
+    state: present
+
+- name: GENERAL - Copy update for the "dockerServiceStatus" to /usr/local/bin/
+  copy:
+    src: "dockerServiceStatus"
+    dest: /usr/local/bin/dockerServiceStatus
+    mode: 0755
+    owner: sas
+    group: sas
+
+- name: GENERAL - Copy update for the "sas-update-watcher" to /usr/local/bin/
+  copy:
+    src: "sas-update-watcher"
+    dest: /usr/local/bin/sas-update-watcher
+    mode: 0755
+    owner: sas
+    group: sas
+
+- name: GENERAL - Copy update for the "sas.update.watcher.service" file to /etc/sas/systemd
+  copy:
+    src: "sas.update.watcher.service"
+    dest: /etc/sas/systemd/sas.update.watcher.service
+    mode: 0644
+    owner: sas
+    group: sas
+
+- name: GENERAL - Make a link "/etc/systemd/system/sas.update.watcher.service" to "sas.update.watcher.service" file.
+  ansible.builtin.file:
+    src: /etc/sas/systemd/sas.update.watcher.service
+    dest: /etc/systemd/system/sas.update.watcher.service
+    owner: sas
+    group: sas
+    state: link
+  ignore_errors: true
+
+- name: GENERAL - Start sas.update.watcher service
+  ansible.builtin.systemd_service:
+    enabled: true
+    name: sas.update.watcher
+    daemon_reload: true
+    state: restarted
+################################# SAS Update  #####################################
+- name: SAS - Pull code image for SAS
+  community.docker.docker_image:
+    name: "{{ item }}"
+    source: pull
+    pull:
+      platform: amd64
+  loop:
+    - "{{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/sas-code:{{ SAS_CODE_VERSION }}"
+    - "mariadb:10.5.25"
+
+- name: SAS - STOP SAS services
+  ansible.builtin.shell: "docker service update {{ item }} --force -d --replicas=0"
+  args:
+    executable: /bin/bash
+  loop:
+    - sas_console
+    - sas_sas
+    - sas_api
+    - sas_mysql
+  ignore_errors: true
+
+- name: SAS - Update a code for the SAS
+  ansible.builtin.shell: "docker service update sas_code --force -d --image={{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/sas-code:{{ SAS_CODE_VERSION }}"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+
+- name: SAS - Start MariaDB service.
+  ansible.builtin.shell: "docker service update --force --replicas=1 -d sas_mysql"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+
+- name: SAS - Waiting for success code update
+  ansible.builtin.shell: /usr/local/bin/dockerServiceStatus sas_code
+
+- name: SAS - Waiting for success status for the SAS MariaDB service
+  ansible.builtin.shell: /usr/local/bin/dockerServiceStatus sas_mysql Running
+
+- name: SAS - Start SAS services
+  ansible.builtin.shell: "docker service update {{ item }} --force -d --replicas=1"
+  args:
+    executable: /bin/bash
+  loop:
+    - sas_console
+    - sas_sas
+    - sas_api
+  ignore_errors: true
+
+- name: SAS - Waiting for success SAS service
+  ansible.builtin.shell: "/usr/local/bin/dockerServiceStatus {{ item }} Running"
+  loop:
+    - sas_sas
+    - sas_api
+
+- name: GENERAL - update SAS version in the main configuration
+  ansible.builtin.lineinfile:
+    path: "{{ MAIN_CONFIG_FILE }}"
+    state: present
+    regexp: "^sas_version ="
+    line: "sas_version = {{ SAS_VERSION }}"
+
+- name: GENERAL - update SAS Code Version in the main configuration
+  ansible.builtin.lineinfile:
+    path: "{{ MAIN_CONFIG_FILE }}"
+    state: present
+    regexp: "^sas_code_version ="
+    line: "sas_code_version = {{ SAS_CODE_VERSION }}"
+
+################################# Portainer Update ################################
+- name: SAS - Pull new images for the Portainer service
+  community.docker.docker_image:
+    name: "{{ item }}"
+    source: pull
+    pull:
+      platform: amd64
+  loop:
+    - portainer/portainer-ce:{{ PORTAINER_VERSION }}
+    - portainer/agent:{{ PORTAINER_VERSION }}
+  when:
+    - PORTAINER_ENABLED | bool
+
+- name: PORTAINER - Stop Portainer Service
+  ansible.builtin.shell: "docker service update --force --replicas=0 -d portainer_portainer"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+  when:
+    - PORTAINER_ENABLED | bool
+
+- name: PORTAINER - Update and image for the Portainer Agent
+  ansible.builtin.shell: "docker service update portainer_agent --force -d --image=portainer/agent:{{ PORTAINER_VERSION }}"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+  when:
+    - PORTAINER_ENABLED | bool
+
+- name: PORTAINER - Update and image for the Portainer Web Panel
+  ansible.builtin.shell: "docker service update portainer_portainer --force -d --image=portainer/portainer-ce:{{ PORTAINER_VERSION }}"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+  when:
+    - PORTAINER_ENABLED | bool
+
+- name: PORTAINER - Waiting for success Portainer Agent status.
+  ansible.builtin.shell: /usr/local/bin/dockerServiceStatus portainer_agent Running
+  when:
+    - PORTAINER_ENABLED | bool
+
+- name: PORTAINER - Start Portainer Service
+  ansible.builtin.shell: "docker service update --force --replicas=1 -d portainer_portainer"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+  when:
+    - PORTAINER_ENABLED | bool
+
+- name: PORTAINER - Waiting for success Portainer Web status.
+  ansible.builtin.shell: /usr/local/bin/dockerServiceStatus portainer_portainer Running
+  when:
+    - PORTAINER_ENABLED | bool
+
+- name: GENERAL - update Portainer version in main configuration
+  ansible.builtin.lineinfile:
+    path: "{{ MAIN_CONFIG_FILE }}"
+    state: present
+    regexp: "^portainer_version ="
+    line: "portainer_version = {{ PORTAINER_VERSION }}"
+
+################################# Openfire Update #################################
+- name: OPENFIRE - Pull new images for the Openfire service
+  community.docker.docker_image:
+    name: "{{ item }}"
+    source: pull
+    pull:
+      platform: amd64
+  loop:
+    - "{{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/openfire:{{ OPENFIRE_VERSION }}"
+  when:
+    - OPENFIRE_ENABLED | bool
+
+- name: OPENFIRE - Stop the Openfire Service
+  ansible.builtin.shell: "docker service update --force --replicas=0 -d {{ item }}"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+  loop:
+    - openfire_server
+    - openfire_mysql
+  when:
+    - OPENFIRE_ENABLED | bool
+
+- name: OPENFIRE - Update and image for the Openfire MariaDB
+  ansible.builtin.shell: "docker service update openfire_mysql --force -d --image=mariadb:10.5.25"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+  when:
+    - OPENFIRE_ENABLED | bool
+
+- name: OPENFIRE - Update and image for the Openfire
+  ansible.builtin.shell: "docker service update openfire_server --force -d --image={{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/openfire:{{ OPENFIRE_VERSION }}"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+  when:
+    - OPENFIRE_ENABLED | bool
+
+- name: OPENFIRE - Start the Openfire MariaDB Service
+  ansible.builtin.shell: "docker service update --force --replicas=1 -d openfire_mysql"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+  when:
+    - OPENFIRE_ENABLED | bool
+
+- name: OPENFIRE - Waiting for the Openfire MariaDB Provision.
+  ansible.builtin.shell: /usr/local/bin/dockerServiceStatus openfire_mysql Running
+  when:
+    - OPENFIRE_ENABLED | bool
+
+- name: OPENFIRE - Start the Openfire Service
+  ansible.builtin.shell: "docker service update --force --replicas=1 -d openfire_server"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+  when:
+    - OPENFIRE_ENABLED | bool
+
+- name: OPENFIRE - Waiting for the Openfire Provision.
+  ansible.builtin.shell: /usr/local/bin/dockerServiceStatus openfire_server Running
+  when:
+    - OPENFIRE_ENABLED | bool
+
+- name: GENERAL - update Openfire version in the main configuration
+  ansible.builtin.lineinfile:
+    path: "{{ MAIN_CONFIG_FILE }}"
+    state: present
+    regexp: "^openfire_version ="
+    line: "openfire_version = {{ OPENFIRE_VERSION }}"
+################################# RabbitMq Update #################################
+- name: SAS - Pull new image for the RabbitMQ Service
+  community.docker.docker_image:
+    name: "{{ item }}"
+    source: pull
+    pull:
+      platform: amd64
+  loop:
+    - "{{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/rabbitmq:release-3.13.0"
+
+- name: SAS - Stop the RabbitMQ Service
+  ansible.builtin.shell: "docker service update --force --replicas=0 -d sas_rabbitmq"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+
+- name: SAS - Change permissions for the certificates folders
+  ansible.builtin.shell: "chmod -R 777 {{ item }}"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+  loop:
+    - /etc/ssl/selfsigned
+    - /etc/ssl/letsencrypt
+
+- name: SAS - Update an image for the RabbitMQ Service
+  ansible.builtin.shell: "docker service update sas_rabbitmq --force -d --image={{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/rabbitmq:release-3.13.0"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+
+- name: SAS - Start the RabbitMQ Service
+  ansible.builtin.shell: "docker service update --force --replicas=1 -d sas_rabbitmq"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+
+- name: SAS - Waiting for the RabbitMQ Provision.
+  ansible.builtin.shell: /usr/local/bin/dockerServiceStatus sas_rabbitmq Running
+
+- name: GENERAL - Replace RabbitMQ version in all configuration files
+  ansible.builtin.replace:
+    path: "{{ item }}"
+    regexp: 'rabbitmq\:release-3\.10\.0$'
+    replace: 'rabbitmq:release-3.13.0'
+  loop:
+    - "{{ MAIN_FOLDER }}/init/playbooks/roles/docker-stack/templates/docker-stack-sas.yml"
+    - "{{ MAIN_FOLDER }}/init/playbooks/roles/docker-images/tasks/main.yml"
+
+################################# MariaDB Update ##################################
+- name: GENERAL - Replace MariaDB version in all configuration files
+  ansible.builtin.replace:
+    path: "{{ item }}"
+    regexp: 'mariadb\:10\.5\.23'
+    replace: 'mariadb:10.5.25'
+  loop:
+    - "{{ MAIN_FOLDER }}/install/openfire/playbooks/templates/docker-stack-openfire.yml"
+    - "{{ MAIN_FOLDER }}/init/playbooks/roles/docker-stack/templates/docker-stack-sas.yml"
+    - "{{ MAIN_FOLDER }}/init/playbooks/roles/docker-images/tasks/main.yml"
+
+################################# Docker Updates ##################################
+- name: DOCKER - Copy Install script
+  copy:
+    src: "docker.sh"
+    dest: /tmp/docker.sh
+    mode: 0755
+
+- name: DOCKER - Update docker
+  ansible.builtin.shell:
+    cmd: export VERSION="{{ DOCKER_VERSION }}" && export DOWNLOAD_URL=https://download.docker.com && /tmp/docker.sh
+    chdir: /tmp/
+
+- name: DOCKER - Enable docker service
+  ansible.builtin.systemd_service:
+    name: docker
+    enabled: yes
+    masked: no
+
+- name: DOCKER-COMPOSE - Update docker-compose
+  get_url:
+    url: "https://github.com/docker/compose/releases/download/v{{ COMPOSE_VERSION }}/docker-compose-Linux-x86_64"
+    dest: /usr/local/bin/docker-compose
+    force: true
+    owner: root
+    mode: 0755
+
+- name: GENERAL - update Docker version in the main configuration
+  ansible.builtin.lineinfile:
+    path: "{{ MAIN_CONFIG_FILE }}"
+    state: present
+    regexp: "^docker_version ="
+    line: "docker_version = {{ DOCKER_VERSION }}"
+
+- name: GENERAL - update Docker Compose version in the main configuration
+  ansible.builtin.lineinfile:
+    path: "{{ MAIN_CONFIG_FILE }}"
+    state: present
+    regexp: "^compose_version ="
+    line: "compose_version = {{ COMPOSE_VERSION }}"
+
+- name: GENERAL - update docker.sh file for the sas-cli init task
+  copy:
+    src: "docker.sh"
+    dest: "{{ MAIN_FOLDER }}/init/playbooks/roles/install-docker/files/docker.sh"

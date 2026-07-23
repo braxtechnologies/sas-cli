@@ -1,0 +1,7 @@
+---
+- name: Un-Install Ntp
+  hosts: local
+  vars_files:
+    - vars/main.yml
+  roles:
+    - uninstall

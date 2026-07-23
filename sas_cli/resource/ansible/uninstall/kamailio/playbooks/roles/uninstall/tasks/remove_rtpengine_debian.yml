@@ -1,0 +1,26 @@
+---
+# Debian-specific RTPEngine removal
+- name: Stop RTPEngine service (Debian)
+  systemd:
+    name: rtpengine
+    state: stopped
+    enabled: no
+  ignore_errors: true
+
+- name: Remove rtpengine package for Debian
+  ansible.builtin.apt:
+    name: rtpengine
+    state: absent
+    purge: yes
+    autoremove: yes
+
+- name: Remove modified systemd service file changes (Debian)
+  ansible.builtin.lineinfile:
+    path: /lib/systemd/system/rtpengine.service
+    regexp: '^#AmbientCapabilities='
+    state: absent
+  ignore_errors: true
+
+- name: Reload systemd daemon after RTPEngine removal (Debian)
+  systemd:
+    daemon_reload: yes

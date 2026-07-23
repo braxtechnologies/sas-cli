@@ -1,0 +1,136 @@
+---
+- name: Increasing 'vm.max_map_count' to '262144'
+  hosts: local
+  tasks:
+    - name: Ensure apache is at the latest version
+      ansible.posix.sysctl:
+        name: vm.max_map_count
+        value: '262144'
+        sysctl_set: yes
+
+- name: Set system default locale to C.UTF-8
+  hosts: local
+  roles:
+    - set-locale
+
+- name: Create sas user
+  hosts: local
+  roles:
+    - create-system-user
+
+- name: Install firewall
+  hosts: local
+  roles:
+    - install-firewall
+
+- name: Install and setup Docker
+  hosts: local
+  vars_files:
+    - vars/main.yml
+  roles:
+    - install-docker
+
+#- name: Setup Firewall rules
+#  hosts: local
+#  vars_files:
+#    - vars/main.yml
+#  roles:
+#    - setup-firewall
+
+- name: Install Cron and setup jobs
+  hosts: local
+  vars_files:
+    - vars/main.yml
+    - [ "vars/cron/{{ ansible_facts['os_family'] }}.yml", "vars/cron/os_defaults.yml" ]
+  roles:
+    - install-cron
+
+- name: Add sas-cli manual
+  hosts: local
+  roles:
+    - setup-internal-services
+
+- name: General security improvements
+  hosts: local
+  roles:
+    - security-general
+
+- name: Filesystem improvements
+  hosts: local
+  roles:
+    - security-filesystem
+
+- name: Audit Rules improvements
+  hosts: local
+  vars_files:
+    - [ "vars/auditd/{{ ansible_facts['os_family'] }}.yml","vars/auditd/os_defaults.yml" ]
+  roles:
+    - security-audit-rules
+
+- name: SSH connection configurations
+  hosts: local
+  vars_files:
+    - [ "vars/sshd/{{ ansible_facts['os_family'] }}.yml", "vars/sshd/os_defaults.yml" ]
+  roles:
+    - security-ssh-config
+
+- name: profile environment, sysctl configuration, chrony, grub, etc
+  hosts: local
+  roles:
+    - security-other
+
+- name: Create required folders and add services
+  hosts: local
+  vars_files:
+    - vars/main.yml
+  roles:
+    - create-directories-services
+
+- name: Pull all required images
+  hosts: local
+  vars_files:
+    - vars/main.yml
+  roles:
+    - docker-images
+
+- name: Create Secrets
+  hosts: local
+  vars_files:
+    - vars/main.yml
+  roles:
+    - docker-secrets
+
+- name: Create Configs
+  hosts: local
+  vars_files:
+    - vars/main.yml
+  roles:
+    - docker-configs
+
+- name: Generate a self-signed SSL certificate
+  hosts: local
+  vars_files:
+    - vars/main.yml
+  roles:
+    - generate-ssl
+
+- name: Deploy Stacks
+  hosts: local
+  vars_files:
+    - vars/main.yml
+  roles:
+    - docker-stack
+
+- name: LetsEncrypt Certificates
+  hosts: local
+  vars_files:
+    - vars/main.yml
+  roles:
+    - letsencrypt-init
+
+- name: Validate deployment
+  hosts: local
+  vars_files:
+    - vars/main.yml
+  roles:
+    - validate

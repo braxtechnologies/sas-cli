@@ -1,0 +1,24 @@
+---
+# Ubuntu-specific RTPEngine installation using PPA (for 20.04, 22.04)
+- name: Add PPA repository for Ubuntu (20.04, 22.04)
+  ansible.builtin.apt_repository:
+    repo: ppa:davidlublink/rtpengine
+    state: present
+    update_cache: yes
+
+- name: Install ngcp-rtpengine package from PPA for Ubuntu
+  ansible.builtin.apt:
+    name: ngcp-rtpengine
+    state: present
+    update_cache: yes
+
+- name: Comment AmbientCapabilities line in ngcp-rtpengine-daemon.service file for Ubuntu PPA
+  ansible.builtin.lineinfile:
+    path: /lib/systemd/system/ngcp-rtpengine-daemon.service
+    regexp: '^AmbientCapabilities='
+    line: '#AmbientCapabilities=CAP_NET_ADMIN CAP_SYS_NICE'
+    state: present
+
+- name: Force systemd to reread configs for RTPEngine (Ubuntu PPA)
+  ansible.builtin.systemd:
+    daemon_reload: yes

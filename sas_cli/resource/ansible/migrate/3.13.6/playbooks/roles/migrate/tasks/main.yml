@@ -1,0 +1,380 @@
+################################# 3.13.6 LCC -> SAS rename ########################
+# This migration is a *bridge*: on existing instances it is executed by the
+# already-installed lcc-cli (via the lcc.update.watcher -> `lcc-cli migrate
+# --external` path), so at runtime MAIN_CONFIG_FILE is /etc/lcc/lcc-cli.conf and
+# MAIN_FOLDER points inside /usr/local/lib/lcc. The tasks below rename the
+# instance to SAS naming and are written to be idempotent and safe to re-run,
+# so the same play also works when driven by an already-migrated sas-cli
+# (manual `install.sh` path).
+#
+# NOTE ON THE FILESYSTEM MOVE: /opt/lcc, /var/log/lcc and /etc/lcc are renamed
+# with `mv` (an inode-preserving rename on the same filesystem) and a backward
+# compat symlink (lcc -> sas) is left behind. Running containers keep their
+# existing bind mounts (mounts follow the inode, not the path), so services are
+# NOT stopped for the move. Services are only recreated later, and only if the
+# registry repoint is enabled.
+
+################################# Local constants ################################
+- name: SETUP - Define migration-local constants
+  ansible.builtin.set_fact:
+    # sas-cli package (wheel) version used for the CLI self-upgrade. Must match a
+    # tarball published at {{ SAS_CLI_DOWNLOAD_URL }}/v<ver>/sas-cli.v<ver>.tar.gz.
+    SAS_CLI_PACKAGE_VERSION: "0.1.8"
+    SAS_CLI_DOWNLOAD_URL: "https://get.vigile.io/sas-cli"
+
+# The migration engine overlays THIS migration's conf on top of the instance
+# conf (migration wins), which would blank out the instance's real service flags
+# and registry credentials. Re-read the genuine values from the live config file
+# (done before the filesystem move, while MAIN_CONFIG_FILE still resolves).
+- name: SETUP - Re-read real instance values from the live config
+  ansible.builtin.set_fact:
+    OPENFIRE_ENABLED: "{{ lookup('ini', 'openfire_enabled', section='Services', file=MAIN_CONFIG_FILE, default='false') }}"
+    KAMAILIO_ENABLED: "{{ lookup('ini', 'kamailio_enabled', section='Services', file=MAIN_CONFIG_FILE, default='false') }}"
+    REGISTRY_USER: "{{ lookup('ini', 'registry_user', section='Docker-Registry', file=MAIN_CONFIG_FILE, default='') }}"
+    REGISTRY_PASSWORD: "{{ lookup('ini', 'registry_password', section='Password', file=MAIN_CONFIG_FILE, default='') }}"
+
+################################# Pre-flight DB Backup ###########################
+- name: BACKUP - Trigger SAS MySQL backup (sas_backup)
+  ansible.builtin.shell: "docker service update --force -d sas_backup"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+
+- name: BACKUP - Wait for SAS MySQL backup completion
+  ansible.builtin.shell: /usr/local/bin/dockerServiceStatus sas_backup
+  ignore_errors: true
+
+- name: BACKUP - Trigger Openfire MySQL backup (openfire_backup)
+  ansible.builtin.shell: "docker service update --force -d openfire_backup"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+  when:
+    - OPENFIRE_ENABLED | bool
+
+- name: BACKUP - Wait for Openfire MySQL backup completion
+  ansible.builtin.shell: /usr/local/bin/dockerServiceStatus openfire_backup
+  ignore_errors: true
+  when:
+    - OPENFIRE_ENABLED | bool
+
+################################# OS user / group ###############################
+- name: RENAME - Ensure group "sas" exists
+  ansible.builtin.group:
+    name: sas
+    state: present
+
+- name: RENAME - Ensure user "sas" exists (bash shell, groups sas,root)
+  ansible.builtin.user:
+    name: sas
+    shell: /bin/bash
+    groups: sas,root
+    append: true
+
+################################# Filesystem move + symlinks #####################
+- name: RENAME - Migrate data/log/config dirs to SAS with compat symlinks
+  ansible.builtin.shell: |
+    set -e
+    migrate_dir() {
+      old="$1"; new="$2"
+      # Move only when a real (non-symlink) old dir exists and new is absent.
+      if [ -d "$old" ] && [ ! -L "$old" ] && [ ! -e "$new" ]; then
+        mv "$old" "$new"
+      fi
+      # Ensure the backward-compat symlink old -> new exists.
+      if [ -d "$new" ] && [ ! -e "$old" ]; then
+        ln -s "$new" "$old"
+      fi
+    }
+    migrate_dir /opt/lcc /opt/sas
+    migrate_dir /var/log/lcc /var/log/sas
+    migrate_dir /etc/lcc /etc/sas
+  args:
+    executable: /bin/bash
+
+- name: RENAME - Recursively chown migrated trees to sas:sas
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: sas
+    group: sas
+    recurse: true
+  loop:
+    - /opt/sas
+    - /var/log/sas
+    - /etc/sas
+
+- name: RENAME - Repoint SSL convenience symlinks to /opt/sas
+  ansible.builtin.file:
+    src: "/opt/sas/ssl/{{ item }}"
+    dest: "/etc/ssl/{{ item }}"
+    state: link
+    force: true
+    follow: false
+  loop:
+    - letsencrypt
+    - selfsigned
+
+################################# Config file rename + rewrite ###################
+# MAIN_CONFIG_FILE is /etc/lcc/lcc-cli.conf under the watcher path (now resolving
+# through the /etc/lcc -> /etc/sas symlink) or /etc/sas/sas-cli.conf under the
+# manual path. Copy it to the SAS name, then leave lcc-cli.conf as a symlink so
+# the old lcc-cli's post-run write-back (lcc_version = 3.13.6) still lands.
+- name: RENAME - Create /etc/sas/sas-cli.conf from the current config
+  ansible.builtin.copy:
+    src: "{{ MAIN_CONFIG_FILE }}"
+    dest: /etc/sas/sas-cli.conf
+    owner: sas
+    group: sas
+    mode: "0644"
+    remote_src: true
+    force: false
+
+- name: RENAME - Replace /etc/sas/lcc-cli.conf with a symlink to sas-cli.conf
+  ansible.builtin.shell: |
+    set -e
+    if [ -f /etc/sas/lcc-cli.conf ] && [ ! -L /etc/sas/lcc-cli.conf ]; then
+      rm -f /etc/sas/lcc-cli.conf
+    fi
+    if [ ! -e /etc/sas/lcc-cli.conf ]; then
+      ln -s /etc/sas/sas-cli.conf /etc/sas/lcc-cli.conf
+    fi
+  args:
+    executable: /bin/bash
+
+- name: GENERAL - Ensure sas_version is set in [General] of the SAS config
+  ansible.builtin.lineinfile:
+    path: /etc/sas/sas-cli.conf
+    state: present
+    insertafter: '^\[General\]'
+    regexp: '^sas_version ='
+    line: "sas_version = 3.13.6"
+
+- name: GENERAL - Drop legacy lcc_version key from the SAS config
+  ansible.builtin.lineinfile:
+    path: /etc/sas/sas-cli.conf
+    state: absent
+    regexp: '^lcc_version ='
+
+- name: GENERAL - Point the config at the new registry domain
+  ansible.builtin.lineinfile:
+    path: /etc/sas/sas-cli.conf
+    state: present
+    regexp: '^registry_domain ='
+    line: "registry_domain = {{ REGISTRY_DOMAIN }}"
+
+- name: GENERAL - Point the config at the new registry project
+  ansible.builtin.lineinfile:
+    path: /etc/sas/sas-cli.conf
+    state: present
+    regexp: '^registry_project ='
+    line: "registry_project = {{ REGISTRY_PROJECT }}"
+
+- name: GENERAL - Update sas_code_version to release-3.13.6 in the SAS config
+  ansible.builtin.lineinfile:
+    path: /etc/sas/sas-cli.conf
+    state: present
+    regexp: '^sas_code_version ='
+    line: "sas_code_version = {{ SAS_CODE_VERSION }}"
+
+################################# CLI self-upgrade (lcc -> sas) ##################
+# Install the renamed sas-cli into /usr/local/lib/sas. Idempotent: skips when a
+# sas-cli venv is already present (e.g. manual install.sh path already did it).
+- name: CLI - Check for an existing sas-cli venv
+  ansible.builtin.stat:
+    path: /usr/local/lib/sas/bin/sas-cli
+  register: sas_cli_bin
+
+- name: CLI - Install/upgrade sas-cli into /usr/local/lib/sas
+  ansible.builtin.shell: |
+    set -e
+    export LC_ALL=C.UTF-8 LANG=C.UTF-8
+    VER="{{ SAS_CLI_PACKAGE_VERSION }}"
+    URL="{{ SAS_CLI_DOWNLOAD_URL }}/v${VER}/sas-cli.v${VER}.tar.gz"
+    TARBALL=/tmp/sas-cli.tar.gz
+    WHL="/tmp/sas_cli-${VER}-py3-none-any.whl"
+
+    wget -O "$TARBALL" "$URL"
+
+    # Verify against the published checksum when available (a mismatch aborts).
+    if wget -q -O "${TARBALL}.sha256" "${URL}.sha256"; then
+      expected=$(awk '{print $1}' "${TARBALL}.sha256")
+      actual=$(sha256sum "$TARBALL" | awk '{print $1}')
+      rm -f "${TARBALL}.sha256"
+      [ "$expected" = "$actual" ] || { echo "checksum mismatch for sas-cli v${VER}"; exit 1; }
+    fi
+
+    cd /tmp && tar -xzf "$TARBALL"
+    test -f "$WHL"
+
+    mkdir -p /usr/local/lib/sas && python3 -m venv /usr/local/lib/sas
+    source /usr/local/lib/sas/bin/activate
+    python3 -m pip install --upgrade pip >/dev/null
+    python3 -m pip install --upgrade "$WHL"
+
+    rm -f "$TARBALL" "$WHL"
+  args:
+    executable: /bin/bash
+  when: not sas_cli_bin.stat.exists
+
+- name: CLI - Compat symlink /usr/local/lib/lcc -> /usr/local/lib/sas
+  ansible.builtin.shell: |
+    set -e
+    if [ -d /usr/local/lib/lcc ] && [ ! -L /usr/local/lib/lcc ]; then
+      rm -rf /usr/local/lib/lcc
+    fi
+    if [ -d /usr/local/lib/sas ] && [ ! -e /usr/local/lib/lcc ]; then
+      ln -s /usr/local/lib/sas /usr/local/lib/lcc
+    fi
+  args:
+    executable: /bin/bash
+
+################################# Watcher / systemd / rsyslog ####################
+- name: WATCHER - Install sas-update-watcher script
+  ansible.builtin.copy:
+    src: sas-update-watcher
+    dest: /usr/local/bin/sas-update-watcher
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: WATCHER - Install sas.update.watcher.service unit
+  ansible.builtin.copy:
+    src: sas.update.watcher.service
+    dest: "{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - /etc/systemd/system/sas.update.watcher.service
+    - /etc/sas/systemd/sas.update.watcher.service
+
+- name: WATCHER - Install sas.update.watcher.conf rsyslog rule
+  ansible.builtin.copy:
+    src: sas.update.watcher.conf
+    dest: "{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - /etc/rsyslog.d/sas.update.watcher.conf
+    - /etc/sas/rsyslog.d/sas.update.watcher.conf
+
+- name: WATCHER - Stop and disable the old lcc.update.watcher
+  ansible.builtin.systemd_service:
+    name: lcc.update.watcher
+    state: stopped
+    enabled: false
+  ignore_errors: true
+
+- name: WATCHER - Reload systemd and enable sas.update.watcher
+  ansible.builtin.systemd_service:
+    name: sas.update.watcher
+    state: started
+    enabled: true
+    daemon_reload: true
+
+- name: WATCHER - Restart rsyslog to pick up the new rule
+  ansible.builtin.systemd_service:
+    name: rsyslog
+    state: restarted
+  ignore_errors: true
+
+- name: WATCHER - Remove legacy lcc watcher artifacts
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /usr/local/bin/lcc-update-watcher
+    - /etc/systemd/system/lcc.update.watcher.service
+    - /etc/sas/systemd/lcc.update.watcher.service
+    - /etc/rsyslog.d/lcc.update.watcher.conf
+    - /etc/sas/rsyslog.d/lcc.update.watcher.conf
+
+################################# Crontab rename (lcc -> sas) ####################
+# The instance root crontab has two entries that call the old lcc venv / lcc-cli
+# binary, which no longer exists after the CLI self-upgrade. Re-declaring each
+# ansible cron job by its existing name (the `# Ansible: <name>` marker) rewrites
+# the line in place to use /usr/local/lib/sas + sas-cli. The sas_backup and
+# cleanup-iptables-rtpengine cron jobs carry no lcc reference and are left as-is.
+- name: CRON - Repoint the SSL-renew cron job to sas-cli
+  ansible.builtin.cron:
+    name: "manager ssl renew runs"
+    minute: "0"
+    hour: "1"
+    job: "source /usr/local/lib/sas/bin/activate && sas-cli ssl --action=renew && deactivate"
+
+- name: CRON - Repoint the cleanup cron job to sas-cli
+  ansible.builtin.cron:
+    name: "Add cleaning command to crontab"
+    minute: "50"
+    hour: "23"
+    job: "source /usr/local/lib/sas/bin/activate && sas-cli cleanup && deactivate"
+
+################################# Registry repoint (gated) #######################
+# Repoints every service to registry.braxtech.net/sas. Disabled by default via
+# registry_repoint_enabled=false because it REQUIRES the 3.13.6 images to already
+# exist at the new registry. Enable by setting registry_repoint_enabled = true in
+# the config once the images are published.
+- name: REGISTRY - Log in to the new registry
+  community.docker.docker_login:
+    registry_url: "{{ REGISTRY_DOMAIN }}"
+    username: "{{ REGISTRY_USER }}"
+    password: "{{ REGISTRY_PASSWORD }}"
+  when:
+    - (REGISTRY_REPOINT_ENABLED | default(false)) | bool
+    - (REGISTRY_USER | default('')) | length > 0
+
+- name: REGISTRY - Pull renamed images from the new registry
+  community.docker.docker_image:
+    name: "{{ item }}"
+    source: pull
+    pull:
+      platform: amd64
+  loop:
+    - "{{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/sas-code:{{ SAS_CODE_VERSION }}"
+    - "{{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/sas-server:{{ SAS_SERVER_VERSION }}"
+    - "{{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/storage:{{ SAS_STORAGE_VERSION }}"
+    - "{{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/lsc:{{ LSC_VERSION }}"
+    - "{{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/ldap:{{ OPENLDAP_VERSION }}"
+    - "{{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/memcached:{{ MEMCACHED_VERSION }}"
+    - "{{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/haproxy:{{ PROXY_VERSION }}"
+  when:
+    - (REGISTRY_REPOINT_ENABLED | default(false)) | bool
+
+- name: REGISTRY - Repoint core SAS services to the new registry
+  ansible.builtin.shell: "docker service update {{ item.service }} --force -d --image={{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/{{ item.image }}"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+  loop:
+    - { service: sas_code, image: "sas-code:{{ SAS_CODE_VERSION }}" }
+    - { service: sas_storage, image: "storage:{{ SAS_STORAGE_VERSION }}" }
+    - { service: sas_memcached, image: "memcached:{{ MEMCACHED_VERSION }}" }
+    - { service: sas_lsc, image: "lsc:{{ LSC_VERSION }}" }
+    - { service: sas_ldap, image: "ldap:{{ OPENLDAP_VERSION }}" }
+    - { service: sas_api, image: "sas-server:{{ SAS_SERVER_VERSION }}" }
+    - { service: sas_sas, image: "sas-server:{{ SAS_SERVER_VERSION }}" }
+    - { service: sas_console, image: "sas-server:{{ SAS_SERVER_VERSION }}" }
+    - { service: proxy_proxy, image: "haproxy:{{ PROXY_VERSION }}" }
+  when:
+    - (REGISTRY_REPOINT_ENABLED | default(false)) | bool
+
+- name: REGISTRY - Wait for repointed core services to report Running
+  ansible.builtin.shell: "/usr/local/bin/dockerServiceStatus {{ item }} Running"
+  ignore_errors: true
+  loop:
+    - sas_sas
+    - sas_api
+    - proxy_proxy
+  when:
+    - (REGISTRY_REPOINT_ENABLED | default(false)) | bool
+
+################################# Bridge to ssl/renew ############################
+# Expose vars required by ssl/playbooks/renew.yml as host facts so they survive
+# into the next play. CERT_FOLDER now lives under /opt/sas.
+- name: LETSENCRYPT - Expose vars consumed by the imported ssl/renew play
+  ansible.builtin.set_fact:
+    CERT_FOLDER: /opt/sas/ssl/letsencrypt
+    OPENFIRE_ENABLED: "{{ OPENFIRE_ENABLED }}"
+    KAMAILIO_ENABLED: "{{ KAMAILIO_ENABLED }}"

@@ -1,0 +1,85 @@
+version: "3.5"
+
+networks:
+  host-net:
+    external: true
+    name: host
+
+services:
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:9.3.2
+    networks:
+      - host-net
+    healthcheck:
+      test: 'curl -sS --fail 127.0.0.1:9200/_cluster/health || exit 1'
+      interval: 30s
+      start_period: 15s
+      timeout: 7s
+      retries: 3
+    environment:
+      ES_JAVA_OPTS: '-Xms1g -Xmx1g'
+      cluster.name: 'sas'
+      discovery.type: 'single-node'
+      bootstrap.memory_lock: "true"
+      xpack.security.enabled: "false"
+      xpack.security.http.ssl.enabled: "false"
+      xpack.security.transport.ssl.enabled: "false"
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: any
+        delay: 5s
+        max_attempts: 3
+        window: 60s
+      update_config:
+        parallelism: 2
+        delay: 10s
+        order: start-first
+        failure_action: rollback
+      placement:
+        constraints:
+          - node.role == manager
+    volumes:
+      - type: bind
+        source: /var/log/sas/elasticsearch
+        target: /usr/share/elasticsearch/data
+
+  filebeat:
+    image: docker.elastic.co/beats/filebeat:9.3.2
+    networks:
+      - host-net
+    environment:
+      - ELASTIC_INDEX_OPENFIRE=logstash-openfire
+      - ELASTIC_INDEX_KAMAILIO=logstash-kamailio
+      - ELASTIC_INDEX_DOCKER=logstash-docker
+      - ELASTIC_SERVER={{ LOCAL_IP }}
+      - ELASTIC_PORT=9200
+      - DOMAIN={{ DOMAIN }}
+    configs:
+      - source: filebeat.xml-{{ SAS_VERSION }}
+        target: /usr/share/filebeat/filebeat.yml
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - type: bind
+        source: /var/log/sas/openfire
+        target: /var/log/external_logs/openfire
+      - type: bind
+        source: /var/log/sas/kamailio
+        target: /var/log/external_logs/kamailio
+      - type: bind
+        source: /var/lib/docker/containers
+        target: /var/log/external_logs/docker
+    deploy:
+      replicas: 0
+      update_config:
+        parallelism: 1
+        delay: 10s
+        order: stop-first
+        failure_action: continue
+      placement:
+        constraints:
+          - node.role == manager
+
+configs:
+  filebeat.xml-{{ SAS_VERSION }}:
+    external: true

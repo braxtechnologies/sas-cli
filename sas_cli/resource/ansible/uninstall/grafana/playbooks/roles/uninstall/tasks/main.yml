@@ -1,0 +1,28 @@
+- name: Remove the Grafana stack
+  ansible.builtin.shell:
+    cmd: "docker stack rm grafana"
+  when: GRAFANA_ENABLED | bool
+  ignore_errors: true
+
+#- name: Disallow traffic in public zone on port 3143/tcp for Grafana Access
+#  ansible.builtin.shell:
+#    cmd: "firewall-cmd --zone=public --remove-port=3143/tcp --permanent"
+#  when: GRAFANA_ENABLED | bool
+
+- name: "Remove logs menu for monitoring to SAS"
+  ansible.builtin.shell: "docker service update --force -d --env-rm='GRAFANA_ENABLED' sas_sas"
+  args:
+    executable: /bin/bash
+  when: GRAFANA_ENABLED | bool
+
+#- name: Restart firewalld service
+#  ansible.builtin.systemd_service:
+#    state: restarted
+#    name: firewalld
+#  when: GRAFANA_ENABLED | bool
+
+- name: Restart docker service
+  ansible.builtin.systemd_service:
+    state: restarted
+    name: docker
+  when: GRAFANA_ENABLED | bool

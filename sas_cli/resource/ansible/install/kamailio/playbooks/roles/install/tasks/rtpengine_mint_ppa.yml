@@ -1,0 +1,24 @@
+---
+# Linux Mint-specific RTPEngine installation using PPA (for older versions)
+- name: Add PPA repository for Linux Mint (based on Ubuntu 20.04/22.04)
+  ansible.builtin.apt_repository:
+    repo: ppa:davidlublink/rtpengine
+    state: present
+    update_cache: yes
+
+- name: Install ngcp-rtpengine package from PPA for Linux Mint
+  ansible.builtin.apt:
+    name: ngcp-rtpengine
+    state: present
+    update_cache: yes
+
+- name: Comment AmbientCapabilities line in ngcp-rtpengine-daemon.service file for Linux Mint PPA
+  ansible.builtin.lineinfile:
+    path: /lib/systemd/system/ngcp-rtpengine-daemon.service
+    regexp: '^AmbientCapabilities='
+    line: '#AmbientCapabilities=CAP_NET_ADMIN CAP_SYS_NICE'
+    state: present
+
+- name: Force systemd to reread configs for RTPEngine (Linux Mint PPA)
+  ansible.builtin.systemd:
+    daemon_reload: yes

@@ -1,0 +1,30 @@
+---
+# Main uninstall task file - orchestrates the removal process
+- name: Check if Kamailio is enabled before proceeding
+  fail:
+    msg: "KAMAILIO_ENABLED is not set to true. Skipping uninstall process."
+  when: not (KAMAILIO_ENABLED | default(false) | bool)
+  tags: [validation]
+
+- name: Display uninstall information
+  debug:
+    msg:
+      - "Starting VOIP stack uninstall process"
+      - "Target OS: {{ ansible_distribution }} {{ ansible_distribution_version }}"
+      - "Components to remove: Docker stack, RTPEngine, configurations, directories"
+  tags: [info]
+
+- name: Include pre-uninstall tasks
+  include_tasks: pre_uninstall.yml
+
+- name: Include Docker stack removal
+  include_tasks: remove_docker_stack.yml
+
+- name: Include RTPEngine removal tasks
+  include_tasks: remove_rtpengine.yml
+
+- name: Include cleanup tasks
+  include_tasks: cleanup.yml
+
+- name: Include post-uninstall tasks
+  include_tasks: post_uninstall.yml

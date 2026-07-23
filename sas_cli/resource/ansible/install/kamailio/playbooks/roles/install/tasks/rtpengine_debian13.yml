@@ -1,0 +1,41 @@
+---
+# Debian 13 (trixie) specific RTPEngine installation
+# Differences from rtpengine_debian.yml:
+#  - Unit is named rtpengine-daemon.service (was rtpengine.service)
+#  - rtpengine 12.5.x uses nftables for packet steering and runs as a
+#    non-root user, so it needs ambient CAP_NET_ADMIN to manipulate
+#    nftables rules. Vendor unit ships with AmbientCapabilities= line
+#    commented out, so we provide a systemd drop-in to grant the caps
+#    explicitly without touching the vendor unit.
+- name: Install kernel headers for running kernel (required for rtpengine-kernel-dkms build)
+  ansible.builtin.apt:
+    name: "linux-headers-{{ ansible_kernel }}"
+    update_cache: yes
+    state: present
+
+- name: Update repositories cache and install "rtpengine" package for Debian
+  ansible.builtin.apt:
+    name: rtpengine
+    state: present
+
+- name: Ensure rtpengine kernel module is built for running kernel via DKMS
+  ansible.builtin.command: "dkms autoinstall -k {{ ansible_kernel }}"
+  changed_when: true
+
+- name: Ensure systemd drop-in directory for rtpengine-daemon
+  ansible.builtin.file:
+    path: /etc/systemd/system/rtpengine-daemon.service.d
+    state: directory
+    mode: '0755'
+
+- name: Grant rtpengine CAP_NET_ADMIN/CAP_SYS_NICE for nftables ops
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/rtpengine-daemon.service.d/override.conf
+    content: |
+      [Service]
+      AmbientCapabilities=CAP_NET_ADMIN CAP_SYS_NICE
+    mode: '0644'
+
+- name: Force systemd to reread configs for RTPEngine (Debian 13)
+  ansible.builtin.systemd:
+    daemon_reload: yes

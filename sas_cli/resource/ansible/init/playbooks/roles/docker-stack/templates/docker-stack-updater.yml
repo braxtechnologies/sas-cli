@@ -1,0 +1,65 @@
+version: "3.5"
+
+networks:
+  updater-net:
+    driver: overlay
+    attachable: true
+
+secrets:
+  sas-encryption-password-{{ SECRET_VERSION }}:
+    external: true
+
+services:
+  logs:
+    image: {{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/updater-logs:release-3.13.5
+    networks:
+      updater-net:
+    labels:
+      do.not.remove: "1"
+    secrets:
+      - sas-encryption-password-{{ SECRET_VERSION }}
+    environment:
+      CUSTOM_PATH_FILE: /run/secrets/sas-encryption-password-{{ SECRET_VERSION }}
+    volumes:
+      - type: bind
+        source: /var/log/sas/updater
+        target: /custom
+    deploy:
+      mode: replicated
+      replicas: 0
+      restart_policy:
+        condition: any
+      update_config:
+        failure_action: rollback
+        order: start-first
+      placement:
+        constraints:
+          - node.role == manager
+
+  ssl:
+    image: {{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/updater-ssl:release-3.13.5
+    environment:
+      - DOMAIN={{ DOMAIN }}
+    labels:
+      do.not.remove: "1"
+    ports:
+      - "3143:8083"
+    volumes:
+      - type: bind
+        source: /etc/ssl/letsencrypt
+        target: /etc/ssl/letsencrypt
+      - type: bind
+        source: /etc/ssl/selfsigned
+        target: /etc/ssl/selfsigned
+    networks:
+      - updater-net
+    deploy:
+      mode: replicated
+      replicas: 0
+      placement:
+        constraints: [ node.role == manager ]
+      restart_policy:
+        condition: any
+      update_config:
+        order: start-first
+        failure_action: rollback

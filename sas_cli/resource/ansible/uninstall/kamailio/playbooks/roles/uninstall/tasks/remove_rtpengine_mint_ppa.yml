@@ -1,0 +1,35 @@
+---
+# Linux Mint-specific RTPEngine removal (PPA version)
+- name: Stop RTPEngine service (Linux Mint PPA)
+  systemd:
+    name: rtpengine
+    state: stopped
+    enabled: no
+  ignore_errors: true
+
+- name: Remove ngcp-rtpengine package for Linux Mint (PPA)
+  ansible.builtin.apt:
+    name: ngcp-rtpengine
+    state: absent
+    purge: yes
+    autoremove: yes
+
+- name: Remove modified systemd service file changes (Linux Mint PPA)
+  ansible.builtin.lineinfile:
+    path: /lib/systemd/system/ngcp-rtpengine-daemon.service
+    regexp: '^#AmbientCapabilities='
+    state: absent
+  ignore_errors: true
+
+- name: Remove PPA repository for Linux Mint (optional - uncomment if needed)
+  # ansible.builtin.apt_repository:
+  #   repo: ppa:davidlublink/rtpengine
+  #   state: absent
+  #   update_cache: yes
+  # ignore_errors: true
+  debug:
+    msg: "PPA repository left intact. Remove manually if no longer needed."
+
+- name: Reload systemd daemon after RTPEngine removal (Linux Mint PPA)
+  systemd:
+    daemon_reload: yes

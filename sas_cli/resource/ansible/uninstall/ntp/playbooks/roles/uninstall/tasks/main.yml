@@ -1,0 +1,25 @@
+- name: Remove the NTP stack
+  ansible.builtin.shell:
+    cmd: "docker stack rm ntp"
+  when: NTP_ENABLED | bool
+  ignore_errors: true
+
+#- name: Disallow traffic in public zone on port 123/udp for NTP Protocol
+#  ansible.builtin.shell:
+#    cmd: "firewall-cmd --zone=public --remove-port=123/udp --permanent"
+#  when:
+#    - NTP_ENABLED | bool
+
+#- name: Restart firewalld service
+#  ansible.builtin.systemd_service:
+#    state: restarted
+#    name: firewalld
+#  when:
+#    - NTP_ENABLED | bool
+
+- name: Restart docker service
+  ansible.builtin.systemd_service:
+    state: restarted
+    name: docker
+  when:
+    - NTP_ENABLED | bool

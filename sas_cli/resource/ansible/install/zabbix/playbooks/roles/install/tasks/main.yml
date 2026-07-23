@@ -1,0 +1,38 @@
+- name: Print Zabbix version
+  ansible.builtin.debug:
+    msg:
+      - "Zabbix package: https://repo.zabbix.com/zabbix/{{ ZABBIX_VERSION }}/{{ ansible_distribution|lower }}/pool/main/z/zabbix-release/zabbix-release_{{ ZABBIX_VERSION }}-1+{{ ansible_distribution|lower }}{{ DISTRIBUTION_VERSION }}_all.deb"
+
+- name: Install Wazuh agent from file for Debian
+  ansible.builtin.apt:
+    deb: "https://repo.zabbix.com/zabbix/{{ ZABBIX_VERSION }}/{{ ansible_distribution|lower }}/pool/main/z/zabbix-release/zabbix-release_{{ ZABBIX_VERSION }}-1+{{ ansible_distribution|lower }}{{ DISTRIBUTION_VERSION }}_all.deb"
+    state: present
+  when:
+    - ansible_facts['os_family'] == "Debian"
+
+- name: Run the equivalent of "apt-get update" as a separate step
+  ansible.builtin.apt:
+    update_cache: yes
+  when:
+    - ansible_facts['os_family'] == "Debian"
+
+- name: Install zabbix agent for Debian
+  ansible.builtin.apt:
+    pkg:
+      - zabbix-agent2
+      - zabbix-agent2-plugin-*
+  when:
+    - ansible_facts['os_family'] == "Debian"
+
+- name: Copy templates for zabbix_agent2.conf
+  ansible.builtin.template:
+    src: "zabbix_agent2.conf"
+    dest: "/etc/zabbix/zabbix_agent2.conf"
+    mode: '0644'
+
+- name: Restart service zabbix-agent2
+  ansible.builtin.systemd_service:
+    state: restarted
+    daemon_reload: true
+    enabled: true
+    name: zabbix-agent2

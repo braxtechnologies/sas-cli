@@ -1,0 +1,50 @@
+- name: add masquerade for public zone
+  ansible.builtin.shell:
+    cmd: "firewall-cmd --zone=public --permanent --add-masquerade"
+    chdir: /tmp/
+
+- name: allow traffic in public zone on port 389/tcp for PGP keys access
+  ansible.builtin.shell:
+    cmd: "firewall-cmd --zone=public --add-port=389/tcp --permanent"
+
+- name: allow traffic in public zone on port 636/tcp for LDAP access
+  ansible.builtin.shell:
+    cmd: "firewall-cmd --zone=public --add-port=636/tcp --permanent"
+
+- name: allow traffic in public zone on port 80/tcp for LetsEncrypt
+  ansible.builtin.shell:
+    cmd: "firewall-cmd --zone=public --add-port=80/tcp --permanent"
+
+- name: allow traffic in public zone on port 3143/tcp for Grafana Access
+  ansible.builtin.shell:
+    cmd: "firewall-cmd --zone=public --add-port=3143/tcp --permanent"
+
+- name: allow traffic in public zone on port 443/tcp for SAS access
+  ansible.builtin.shell:
+    cmd: "firewall-cmd --zone=public --add-port=443/tcp --permanent"
+
+- name: allow traffic in public zone on port 8333/tcp for SAS API access
+  ansible.builtin.shell:
+    cmd: "firewall-cmd --zone=public --add-port=8333/tcp --permanent"
+
+- name: allow traffic in public zone on port 1883/tcp for SAS MQTT broker
+  ansible.builtin.shell:
+    cmd: "firewall-cmd --zone=public --add-port=1883/tcp --permanent"
+
+- name: allow traffic in public zone on port 8243/tcp for SAS storage access
+  ansible.builtin.shell:
+    cmd: "firewall-cmd --zone=public --add-port=8243/tcp --permanent"
+
+- name: set public zone as default
+  ansible.builtin.shell:
+    cmd: "firewall-cmd --set-default-zone=public"
+
+- name: Restart firewalld service
+  ansible.builtin.systemd_service:
+    state: restarted
+    name: firewalld
+
+- name: Restart docker service
+  ansible.builtin.systemd_service:
+    state: restarted
+    name: docker

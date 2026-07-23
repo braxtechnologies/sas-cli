@@ -1,0 +1,39 @@
+- name: Ensure AIDE is installed.
+  ansible.builtin.package:
+    name:
+      - aide
+    state: latest
+
+- name: Ensure telnet client is not installed.
+  ansible.builtin.package:
+    name:
+      - telnet
+    state: absent
+
+- name: check if rules file exists
+  stat:
+    path: /var/lib/aide/aide.db.new.gz
+  register: aide_db
+
+- name: Copy aide configuration file to correct folder for Debian
+  copy:
+    src: "aide.conf"
+    dest: /etc/aide/aide.conf
+    mode: 0644
+  when:
+    - ansible_facts['os_family'] == "Debian"
+
+- name: Ensure AIDE is installed. Init on Debian
+  ansible.builtin.command:
+    cmd: aide -c /etc/aide/aide.conf --init
+  when:
+    - aide_db.stat.exists != true
+    - ansible_facts['os_family'] == "Debian"
+
+- name: Ensure AIDE is installed. Database symlink
+  ansible.builtin.file:
+    src: /var/lib/aide/aide.db.new.gz
+    dest: /var/lib/aide/aide.db.gz
+    owner: root
+    group: root
+    state: link

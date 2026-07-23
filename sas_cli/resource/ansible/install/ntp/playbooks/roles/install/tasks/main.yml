@@ -1,0 +1,51 @@
+#- name: allow traffic in public zone on port 123/udp for NTP Protocol
+#  ansible.builtin.shell:
+#    cmd: "firewall-cmd --zone=public --add-port=123/udp --permanent"
+
+- name: Check /opt/sas/deploy/ directory
+  file:
+    path: "/opt/sas/deploy/"
+    state: directory
+    mode: 0755
+    owner: sas
+    group: sas
+
+- name: Copy templates to tmp folder
+  ansible.builtin.template:
+    src: "docker-stack-ntp.yml"
+    dest: "/opt/sas/deploy/docker-stack-ntp.yml"
+    owner: sas
+    group: sas
+    mode: '0644'
+
+- name: Pull NTP image
+  community.docker.docker_image:
+    name: "{{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/chrony:release-3.10.0"
+    source: pull
+    pull:
+      platform: amd64
+
+- name: Deploy NTP Stack
+  community.docker.docker_stack:
+    state: present
+    name: ntp
+    compose:
+      - /opt/sas/deploy/docker-stack-ntp.yml
+    with_registry_auth: yes
+    resolve_image: changed
+    prune: true
+
+- name: Remove temporary stack files
+  ansible.builtin.file:
+    path: "/opt/sas/deploy/docker-stack-ntp.yml"
+    state: absent
+
+#- name: Restart firewalld service
+#  ansible.builtin.systemd_service:
+#    state: restarted
+#    name: firewalld
+
+- name: Restart docker service
+  ansible.builtin.systemd_service:
+    state: restarted
+    name: docker

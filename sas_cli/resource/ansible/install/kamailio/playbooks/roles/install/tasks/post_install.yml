@@ -1,0 +1,40 @@
+---
+# Post-installation tasks for the complete VOIP setup
+- name: Start Filebeat service for SAS Logs UI
+  ansible.builtin.shell: "docker service update --force --replicas=1 -d logs_filebeat"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+
+- name: Add menu for Kamailio logs to SAS
+  ansible.builtin.shell: "docker service update --force -d --env-add='KAMAILIO_ENABLED=true' sas_sas"
+  args:
+    executable: /bin/bash
+
+- name: Notify the SAS console that Kamailio was installed
+  ansible.builtin.shell: "docker service update --force -d --env-add='KAMAILIO_ENABLED=true' sas_console"
+  args:
+    executable: /bin/bash
+
+- name: Restart docker service
+  ansible.builtin.systemd_service:
+    state: restarted
+    name: docker
+
+# Commented firewall rules - uncomment if needed
+#- name: allow traffic in public zone on port 5061/tcp for Voip stack
+#  ansible.builtin.shell:
+#    cmd: "firewall-cmd --zone=public --add-port=5061/tcp --permanent"
+#
+#- name: allow traffic in public zone on port 10000-10300/udp for Rtpengine
+#  ansible.builtin.shell:
+#    cmd: "firewall-cmd --zone=public --add-port=10000-10300/udp --permanent"
+#
+#- name: allow traffic in public zone on port 10000-10300/tcp for Rtpengine
+#  ansible.builtin.shell:
+#    cmd: "firewall-cmd --zone=public --add-port=10000-10300/tcp --permanent"
+#
+#- name: Restart firewalld service
+#  ansible.builtin.systemd_service:
+#    state: restarted
+#    name: firewalld

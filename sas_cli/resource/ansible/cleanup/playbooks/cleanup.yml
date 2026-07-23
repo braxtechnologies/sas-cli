@@ -1,0 +1,5 @@
+---
+- name: Cleanup an SAS instance
+  hosts: local
+  roles:
+    - cleanup

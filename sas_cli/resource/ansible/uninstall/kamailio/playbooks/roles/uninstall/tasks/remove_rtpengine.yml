@@ -1,0 +1,38 @@
+---
+# RTPEngine removal orchestrator - routes to appropriate OS-specific tasks
+- name: Detect Ubuntu/Linux Mint version for package identification
+  set_fact:
+    use_ppa_package: "{{ (ansible_distribution == 'Ubuntu' and ansible_distribution_version is version('24.04', '<')) or 
+                         (ansible_distribution == 'Linux Mint' and ansible_distribution_major_version|int < 22) }}"
+  when: ansible_distribution in ['Ubuntu', 'Linux Mint']
+
+- name: Include Debian RTPEngine removal
+  include_tasks: remove_rtpengine_debian.yml
+  when: ansible_distribution == 'Debian'
+
+- name: Include Ubuntu RTPEngine removal (PPA version)
+  include_tasks: remove_rtpengine_ubuntu_ppa.yml
+  when:
+    - ansible_distribution == 'Ubuntu'
+    - use_ppa_package | default(false)
+
+- name: Include Ubuntu RTPEngine removal (Official repo version)
+  include_tasks: remove_rtpengine_ubuntu_official.yml
+  when:
+    - ansible_distribution == 'Ubuntu'
+    - not (use_ppa_package | default(false))
+
+- name: Include Linux Mint RTPEngine removal (PPA version)
+  include_tasks: remove_rtpengine_mint_ppa.yml
+  when:
+    - ansible_distribution == 'Linux Mint'
+    - use_ppa_package | default(false)
+
+- name: Include Linux Mint RTPEngine removal (Official repo version)
+  include_tasks: remove_rtpengine_mint_official.yml
+  when:
+    - ansible_distribution == 'Linux Mint'
+    - not (use_ppa_package | default(false))
+
+- name: Remove common RTPEngine configurations
+  include_tasks: remove_rtpengine_config.yml

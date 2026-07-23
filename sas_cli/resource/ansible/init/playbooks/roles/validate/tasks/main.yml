@@ -1,0 +1,80 @@
+- name: Force update the SAS Console
+  ansible.builtin.shell: docker service update --force -d sas_console
+  args:
+    executable: /bin/bash
+
+- name: Restart docker service
+  ansible.builtin.systemd_service:
+    state: restarted
+    name: docker
+
+- name: Wait 3 min before checking health
+  ansible.builtin.pause:
+    minutes: 3
+
+- name: Change permissions for the base static data
+  ansible.builtin.shell: "chmod -R 777 /opt/sas/sas/storage/"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+
+- name: Get status for the SAS UI service
+  community.docker.docker_swarm_service_info:
+    name: sas_sas
+  register: result
+
+- name: Checking the SAS UI service status
+  ansible.builtin.assert:
+    that:
+      - result.exists | bool
+      - result.service != "none"
+      - not result.failed
+    fail_msg: "SAS service is not Healthy"
+    success_msg: "SAS service is Running"
+  ignore_errors: true
+
+- name: Get status for the SAS API service
+  community.docker.docker_swarm_service_info:
+    name: sas_api
+  register: result
+
+- name: Checking the SAS API service status
+  ansible.builtin.assert:
+    that:
+      - result.exists | bool
+      - result.service != "none"
+      - not result.failed
+    fail_msg: "SAS API service is not Healthy"
+    success_msg: "SAS API service is Running"
+  ignore_errors: true
+
+- name: Check an access to SAS admin portal
+  ansible.builtin.uri:
+    url: "https://{{ DOMAIN }}"
+    validate_certs: false
+    headers:
+      User-Agent: "Dalvik/2.1.0 (Linux; U; Android 10; X2 Build/X2CRB0120220929)"
+  ignore_errors: true
+
+- name: Check an access to SAS API
+  ansible.builtin.uri:
+    url: "https://{{ DOMAIN }}:8333"
+    validate_certs: false
+    headers:
+      User-Agent: "Dalvik/2.1.0 (Linux; U; Android 10; X2 Build/X2CRB0120220929)"
+  ignore_errors: true
+
+- name: Remove FORCE_PROVISION and SUPER_ADMIN_PASSWORD_FILE option for SAS console service
+  ansible.builtin.shell: docker service update --force -d --env-rm='SUPER_ADMIN_PASSWORD_FILE' --env-add FORCE_PROVISION=false sas_console
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+
+- name: Clean docker artifacts
+  community.docker.docker_prune:
+    containers: true
+    images: false
+    networks: true
+    volumes: true
+    builder_cache: true
+

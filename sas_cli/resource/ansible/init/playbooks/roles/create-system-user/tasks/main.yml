@@ -1,0 +1,19 @@
+- name: Create group "sas"
+  ansible.builtin.group:
+    name: sas
+    state: present
+
+- name: Add the user 'sas' with a bash shell, appending the group 'sas' and 'root' to the user's groups
+  ansible.builtin.user:
+    name: sas
+    shell: /bin/bash
+    groups: sas,root
+    append: yes
+
+- name: Recursively change ownership of a directory /opt/sas/
+  ansible.builtin.file:
+    path: /opt/sas/
+    state: directory
+    recurse: yes
+    owner: sas
+    group: sas

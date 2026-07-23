@@ -1,0 +1,52 @@
+version: '3.5'
+
+services:
+  proxy:
+    image: {{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/haproxy:{{ PROXY_VERSION }}
+    environment:
+      - BALANCE=leastconn
+      - LOCAL_IP={{ LOCAL_IP }}
+      - DOMAIN={{ DOMAIN }}
+    volumes:
+      - type: bind
+        source: /etc/ssl/letsencrypt
+        target: /etc/ssl/letsencrypt
+      - type: bind
+        source: /etc/ssl/selfsigned
+        target: /etc/ssl/selfsigned
+      - /var/run/docker.sock:/var/run/docker.sock
+    configs:
+      - source: haproxy.cfg-{{ SAS_VERSION }}
+        target: /usr/local/etc/haproxy/haproxy.cfg
+    networks:
+      - web-ext
+    healthcheck:
+      test: 'nc -z 127.0.0.1 443 || exit 1'
+      interval: 30s
+      start_period: 10s
+      timeout: 3s
+      retries: 5
+    deploy:
+      mode: replicated
+      placement:
+        constraints: [ node.role == manager ]
+      restart_policy:
+        condition: any
+        delay: 5s
+        max_attempts: 3
+        window: 60s
+      update_config:
+        parallelism: 1
+        delay: 10s
+        monitor: 60s
+        order: start-first
+        failure_action: rollback
+
+configs:
+  haproxy.cfg-{{ SAS_VERSION }}:
+    external: true
+
+networks:
+  web-ext:
+    external: true
+    name: host

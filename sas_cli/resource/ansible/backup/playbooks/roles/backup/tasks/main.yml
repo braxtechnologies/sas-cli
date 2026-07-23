@@ -1,0 +1,407 @@
+- name: GENERAL - Create a backup tmp directory.
+  file:
+    path: "{{ item }}"
+    state: directory
+    mode: 0777
+  loop:
+    - "{{ BACKUP_FOLDER }}/backup"
+    - "{{ BACKUP_FOLDER }}/backup/sas/mysql"
+    - "{{ BACKUP_FOLDER }}/backup/sas/ldap"
+    - "{{ BACKUP_FOLDER }}/backup/sas/storage"
+    - "{{ BACKUP_FOLDER }}/backup/sas/gpg"
+    - "{{ BACKUP_FOLDER }}/backup/logs"
+    - "{{ BACKUP_FOLDER }}/backup/ssl"
+    - "{{ BACKUP_FOLDER }}/backup/haproxy"
+
+- name: SAS - Copy main SAS configuration file to the backup directory
+  copy:
+    src: "{{ MAIN_CONFIG_FILE }}"
+    dest: "{{ BACKUP_FOLDER }}/backup/sas-cli.conf"
+    mode: 0755
+
+############################ current passwords ##########################
+- name: SAS - Add the current LDAP Password to the SAS '.conf' file.
+  ansible.builtin.lineinfile:
+    path: "{{ BACKUP_FOLDER }}/backup/sas-cli.conf"
+    state: present
+    regexp: '^ldap_password ='
+    line: "ldap_password = {{ LDAP_PASSWORD }}"
+
+- name: SAS - Add current SAS Encryption Key to the SAS '.conf' file.
+  ansible.builtin.lineinfile:
+    path: "{{ BACKUP_FOLDER }}/backup/sas-cli.conf"
+    state: present
+    regexp: '^sas_instance_encryption_key ='
+    line: "sas_instance_encryption_key = {{ SAS_ENCRYPTION_PASSWORD }}"
+
+- name: SAS - Add current SAS internal ROOT password to the SAS '.conf' file.
+  ansible.builtin.lineinfile:
+    path: "{{ BACKUP_FOLDER }}/backup/sas-cli.conf"
+    state: present
+    regexp: '^mysql_root_password ='
+    line: "mysql_root_password = {{ ROOT_PASSWORD }}"
+
+- name: SAS - Add current SAS internal Mysql user password to the SAS '.conf' file.
+  ansible.builtin.lineinfile:
+    path: "{{ BACKUP_FOLDER }}/backup/sas-cli.conf"
+    state: present
+    regexp: '^mysql_user_password ='
+    line: "mysql_user_password = {{ USER_PASSWORD }}"
+
+- name: SAS - Add current SAS internal Server Access password to the SAS '.conf' file.
+  ansible.builtin.lineinfile:
+    path: "{{ BACKUP_FOLDER }}/backup/sas-cli.conf"
+    state: present
+    regexp: '^password ='
+    line: "password = {{ SECURE_ADMIN_PASSWORD }}"
+
+- name: SAS - Add current SAS Registry password to the .conf file.
+  ansible.builtin.lineinfile:
+    path: "{{ BACKUP_FOLDER }}/backup/sas-cli.conf"
+    state: present
+    regexp: '^registry_password ='
+    line: "registry_password = {{ REGISTRY_PASSWORD }}"
+############################ Zabbix backup ##############################
+- name: ZABBIX - Create a backup folder for Zabbix config in the tmp directory.
+  file:
+    path: "{{ BACKUP_FOLDER }}/backup/zabbix"
+    state: directory
+    mode: 0777
+  when:
+    - ZABBIX_ENABLED | bool
+
+- name: ZABBIX - Copy the 'zabbix_agent2.conf' file to the tmp directory.
+  copy:
+    src: /etc/zabbix/zabbix_agent2.conf
+    dest: "{{ BACKUP_FOLDER }}/backup/zabbix/zabbix_agent2.conf"
+    mode: 0755
+  when:
+    - ZABBIX_ENABLED | bool
+############################ Wazuh backup ###############################
+- name: WAZUH - Create a backup folder for Wazuh configs in the tmp directory.
+  file:
+    path: "{{ BACKUP_FOLDER }}/backup/wazuh"
+    state: directory
+    mode: 0777
+  when:
+    - WAZUH_ENABLED | bool
+
+- name: WAZUH - Create a tar.gz archive for the Wazuh agent.
+  community.general.archive:
+    path: "/var/ossec/"
+    dest: "{{ BACKUP_FOLDER }}/backup/wazuh/data.tar.gz"
+    format: gz
+    force_archive: true
+  when:
+    - WAZUH_ENABLED | bool
+############################ Logs backup ################################
+- name: SAS - Stop ElasticSearch service.
+  ansible.builtin.shell: "docker service update --force --replicas=0 -d logs_elasticsearch"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+
+- name: SAS - Create a tar.gz archive for the SAS logs.
+  community.general.archive:
+    path: "/var/log/sas/elasticsearch/"
+    dest: "{{ BACKUP_FOLDER }}/backup/logs/elasticsearch-logs.tar.gz"
+    format: gz
+    force_archive: true
+
+- name: SAS - Restore ElasticSearch service.
+  ansible.builtin.shell: "docker service update --force --replicas=1 -d logs_elasticsearch"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+############################ Portainer backup ###########################
+- name: PORTAINER - Create backup folder for Portainer data in tmp directory
+  file:
+    path: "{{ BACKUP_FOLDER }}/backup/portainer"
+    state: directory
+    mode: 0777
+  when:
+    - PORTAINER_ENABLED | bool
+
+- name: PORTAINER - Create a backup folder for Portainer data in the tmp directory.
+  community.general.archive:
+    path: "/opt/sas/portainer/"
+    dest: "{{ BACKUP_FOLDER }}/backup/portainer/data.tar.gz"
+    format: gz
+    force_archive: true
+  when:
+    - PORTAINER_ENABLED | bool
+############################ SAS backup #################################
+- name: SAS - Stop SAS Admin service.
+  ansible.builtin.shell: "docker service update --force --replicas=0 -d sas_sas"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+
+- name: SAS - Stop SAS API service.
+  ansible.builtin.shell: "docker service update --force --replicas=0 -d sas_api"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+
+- name: SAS - Stop SAS Storage service.
+  ansible.builtin.shell: "docker service update --force --replicas=0 -d sas_storage"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+
+- name: SAS - Make the SAS MySQL backup.
+  ansible.builtin.shell: "docker service update --force -d sas_backup"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+
+- name: SAS - Waiting for success SAS MySQL backup status.
+  ansible.builtin.shell: /usr/local/bin/dockerServiceStatus sas_backup
+
+- name: SAS - Get the file name of the latest SAS backup.
+  ansible.builtin.shell:
+    cmd: "ls -Atr | tail -1"
+    chdir: /opt/sas/backups/mysql/
+    executable: /bin/bash
+  register: last_backup_file_name
+
+- name: SAS - Copy SAS database backup files to a backup directory.
+  ansible.builtin.copy:
+    src: "/opt/sas/backups/mysql/{{ last_backup_file_name.stdout }}"
+    dest: "{{ BACKUP_FOLDER }}/backup/sas/mysql/backup.sql.tar.gz"
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: SAS - Get the file name of the PGP keys backup.
+  ansible.builtin.shell:
+    cmd: "ls -p | grep -v / | tail -n 2 >> /tmp/files_to_copy"
+    chdir: /opt/sas/sas/keys/backups/
+    executable: /bin/bash
+
+- name: SAS - Copy SAS LDAP backups to the backup directory.
+  ansible.builtin.copy:
+    src: "/opt/sas/sas/keys/backups/{{ item }}"
+    dest: "{{ BACKUP_FOLDER }}/backup/sas/ldap"
+    owner: root
+    group: root
+    mode: '0755'
+  with_lines: cat /tmp/files_to_copy
+
+- name: SAS - Create latest PGP keys backup
+  ansible.builtin.shell: "docker exec sas_ldap.1.$(docker service ps -f 'name=sas_ldap.1' sas_ldap -q --no-trunc | head -n1) /bin/bash -c 'cd /data/backup && slapcat -aobjectClass=pgpKeyInfo -l pgp_keys.ldif'"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+
+- name: SAS - Copy SAS PGP keys to the backup directory.
+  ansible.builtin.copy:
+    src: "/opt/sas/sas/keys/backups/pgp_keys.ldif"
+    dest: "{{ BACKUP_FOLDER }}/backup/sas/ldap"
+    owner: root
+    group: root
+    mode: '0755'
+  ignore_errors: true
+
+- name: SAS - Remove SAS PGP keys temporary backup file.
+  file:
+    path: /opt/sas/sas/keys/backups/pgp_keys.ldif
+    state: absent
+
+- name: SAS - Remove temporary storage folder.
+  file:
+    path: /opt/sas/sas/storage/tmp
+    state: absent
+
+- name: SAS - Restore temporary storage folder.
+  file:
+    path: /opt/sas/sas/storage/tmp
+    state: directory
+    mode: 0777
+
+- name: SAS - Create a tar.gz archive for storage in the backup directory.
+  community.general.archive:
+    path: "/opt/sas/sas/storage/"
+    dest: "{{ BACKUP_FOLDER }}/backup/sas/storage/data.tar.gz"
+    format: gz
+    force_archive: true
+
+- name: SAS - Create a tar.gz archive for the master gpg directory in the backup directory.
+  community.general.archive:
+    path: "/opt/sas/sas/keys/gpg/"
+    dest: "{{ BACKUP_FOLDER }}/backup/sas/gpg/data.tar.gz"
+    format: gz
+    force_archive: true
+
+- name: SAS - Restart the SAS Admin service.
+  ansible.builtin.shell: "docker service update --force --replicas=1 -d sas_sas"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+
+- name: SAS - Restart the SAS API service.
+  ansible.builtin.shell: "docker service update --force --replicas=1 -d sas_api"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+
+- name: SAS - Restart SAS Storage service.
+  ansible.builtin.shell: "docker service update --force --replicas=1 -d sas_storage"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+############################ Openfire backup ############################
+- name: OPENFIRE - Create a backup folder for Openfire data in the tmp directory.
+  file:
+    path: "{{ item }}"
+    state: directory
+    mode: 0777
+  loop:
+    - "{{ BACKUP_FOLDER }}/backup/openfire/mysql"
+    - "{{ BACKUP_FOLDER }}/backup/openfire/files"
+  when:
+    - OPENFIRE_ENABLED | bool
+
+- name: OPENFIRE - Add database service environments to the SAS '.conf' file.
+  ansible.builtin.blockinfile:
+    path: "{{ BACKUP_FOLDER }}/backup/sas-cli.conf"
+    state: present
+    create: yes
+    insertafter: "EOF"
+    block: |
+      [Openfire]
+      root_password = {{ OPENFIRE_ROOT_PASSWORD }}
+      user_password = {{ OPENFIRE_USER_PASSWORD }}
+      database_name = {{ OPENFIRE_DATABASE_NAME }}
+      user_name = {{ OPENFIRE_USER_NAME }}
+  when:
+    - OPENFIRE_ENABLED | bool
+
+- name: OPENFIRE - Stop the Openfire service.
+  ansible.builtin.shell: "docker service update --force --replicas=0 -d openfire_server"
+  args:
+    executable: /bin/bash
+  when:
+    - OPENFIRE_ENABLED | bool
+  ignore_errors: true
+
+- name: OPENFIRE - Make the Openfire database backup.
+  ansible.builtin.shell: "docker service update --force -d openfire_backup"
+  args:
+    executable: /bin/bash
+  when:
+    - OPENFIRE_ENABLED | bool
+  ignore_errors: true
+
+- name: OPENFIRE - Waiting for the Openfire database backup Success status.
+  ansible.builtin.shell: /usr/local/bin/dockerServiceStatus openfire_backup
+  when:
+    - OPENFIRE_ENABLED | bool
+
+- name: OPENFIRE - Get the file name of the latest Openfire backup.
+  ansible.builtin.shell:
+    cmd: "ls -Atr | tail -1"
+    chdir: /opt/sas/openfire/backups/mysql/
+    executable: /bin/bash
+  register: last_backup_file_name
+  when:
+    - OPENFIRE_ENABLED | bool
+
+- name: OPENFIRE - Copy the Openfire database backup file to a backup directory.
+  ansible.builtin.copy:
+    src: "/opt/sas/openfire/backups/mysql/{{ last_backup_file_name.stdout }}"
+    dest: "{{ BACKUP_FOLDER }}/backup/openfire/mysql/backup.sql.tar.gz"
+    owner: root
+    group: root
+    mode: '0755'
+  when:
+    - OPENFIRE_ENABLED | bool
+
+- name: OPENFIRE - Create a tar.gz archive for the Openfire user files.
+  community.general.archive:
+    path: "/opt/sas/openfire/files/"
+    dest: "{{ BACKUP_FOLDER }}/backup/openfire/files/data.tar.gz"
+    format: gz
+    force_archive: true
+  when:
+    - OPENFIRE_ENABLED | bool
+  ignore_errors: true
+
+- name: OPENFIRE - Restart the Openfire service.
+  ansible.builtin.shell: "docker service update --force --replicas=1 -d openfire_server"
+  args:
+    executable: /bin/bash
+  when:
+    - OPENFIRE_ENABLED | bool
+  ignore_errors: true
+############################ VoIP backup ################################
+- name: KAMAILIO - Create a backup folder for VoIP data in the tmp directory.
+  file:
+    path: "{{ BACKUP_FOLDER }}/backup/voip"
+    state: directory
+    mode: 0777
+  when:
+    - KAMAILIO_ENABLED | bool
+
+- name: KAMAILIO - Make the VoIP database backup.
+  ansible.builtin.shell: "docker service update --force -d voip_pg_backup"
+  args:
+    executable: /bin/bash
+  when:
+    - KAMAILIO_ENABLED | bool
+  ignore_errors: true
+
+- name: KAMAILIO - Waiting for the VoIP database backup Success status.
+  ansible.builtin.shell: /usr/local/bin/dockerServiceStatus voip_pg_backup
+  when:
+    - KAMAILIO_ENABLED | bool
+
+- name: KAMAILIO - Get the file name of the latest VoIP backup.
+  ansible.builtin.shell:
+    cmd: "ls -1tr kamailio-*.dump 2>/dev/null | tail -1"
+    chdir: /opt/sas/voip/backups/postgresql/
+    executable: /bin/bash
+  register: last_backup_file_name
+  when:
+    - KAMAILIO_ENABLED | bool
+
+- name: KAMAILIO - Copy the Voip database backup file to a backup directory.
+  ansible.builtin.copy:
+    src: "/opt/sas/voip/backups/postgresql/{{ last_backup_file_name.stdout }}"
+    dest: "{{ BACKUP_FOLDER }}/backup/voip/kamailio.dump"
+    owner: root
+    group: root
+    mode: '0755'
+  when:
+    - KAMAILIO_ENABLED | bool
+    - last_backup_file_name.stdout | length > 0
+############################ Proxy config ###############################
+- name: SAS - Backup proxy configuration.
+  ansible.builtin.template:
+    src: "haproxy.cfg"
+    dest: "{{ BACKUP_FOLDER }}/backup/haproxy/haproxy.cfg"
+    owner: sas
+    group: sas
+    mode: '0644'
+############################ SSL backup #################################
+- name: SAS - Create a tar.gz archive for the SSL backup.
+  community.general.archive:
+    path: "/opt/sas/ssl/"
+    dest: "{{ BACKUP_FOLDER }}/backup/ssl/data.tar.gz"
+    format: gz
+    force_archive: true
+############################ Creating archive ###########################
+- name: GENERAL - Create a tar.gz archive.
+  community.general.archive:
+    path: "{{ BACKUP_FOLDER }}/backup/"
+    dest: "{{ BACKUP_FOLDER }}/{{ BACKUP_NAME }}"
+    format: gz
+    force_archive: true
+
+- name: GENERAL - Remove temporary files.
+  file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /tmp/files_to_copy
+    - "{{ BACKUP_FOLDER }}/backup"

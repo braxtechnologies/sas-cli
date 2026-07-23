@@ -1,0 +1,527 @@
+version: "3.4"
+
+networks:
+  secure-admin-network:
+    driver: overlay
+    attachable: true
+
+volumes:
+  coredumps_vol:
+
+configs:
+  mysql-sas.cnf-{{ SAS_VERSION }}:
+    external: true
+  new-backup-user.sh-{{ SAS_VERSION }}:
+    external: true
+  sas.environment-{{ SAS_VERSION }}:
+    external: true
+
+secrets:
+  root-password-{{ SECRET_VERSION }}:
+    external: true
+  user-password-{{ SECRET_VERSION }}:
+    external: true
+  secure-admin-password-{{ SECRET_VERSION }}:
+    external: true
+  ldap-password-{{ SECRET_VERSION }}:
+    external: true
+  sas-encryption-password-{{ SECRET_VERSION }}:
+    external: true
+  master-password-{{ SECRET_VERSION }}:
+    external: true
+
+services:
+  storage:
+    image: {{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/storage:{{ SAS_STORAGE_VERSION }}
+    networks:
+      - secure-admin-network
+    environment:
+      SAS_DOMAIN: {{ DOMAIN }}
+    volumes:
+      - type: bind
+        source: /opt/sas/sas/storage/
+        target: /usr/share/nginx/html
+    ports:
+      - "82:80"
+    healthcheck:
+      test: 'curl -sS --fail 127.0.0.1:80/.gitignore || exit 1;'
+      interval: 30s
+      timeout: 7s
+      start_period: 15s
+      retries: 3
+    deploy:
+      replicas: 1
+      mode: replicated
+      update_config:
+        parallelism: 2
+        delay: 10s
+        order: start-first
+        failure_action: rollback
+      restart_policy:
+        condition: any
+        delay: 5s
+        max_attempts: 3
+        window: 60s
+      placement:
+        constraints: [ node.role == manager ]
+
+  code:
+    image: {{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/sas-code:{{ SAS_CODE_VERSION }}
+    volumes:
+      - type: bind
+        source: /opt/sas/sas/code
+        target: /code
+      - type: bind
+        source: /opt/sas/sas/storage/
+        target: /storage
+    deploy:
+      mode: global
+      update_config:
+        parallelism: 1
+        delay: 10s
+        order: stop-first
+        failure_action: continue
+      restart_policy:
+        condition: none
+      placement:
+        constraints:
+          - node.role == manager
+
+  mysql:
+    image: mariadb:12.2.2
+    networks:
+      - secure-admin-network
+    secrets:
+      - root-password-{{ SECRET_VERSION }}
+      - user-password-{{ SECRET_VERSION }}
+    configs:
+      - source: mysql-sas.cnf-{{ SAS_VERSION }}
+        target: /etc/mysql/conf.d/docker.cnf
+      - source: new-backup-user.sh-{{ SAS_VERSION }}
+        target: /docker-entrypoint-initdb.d/new-backup-user.sh
+    environment:
+      - MYSQL_ROOT_PASSWORD_FILE=/run/secrets/root-password-{{ SECRET_VERSION }}
+      - MYSQL_USER=sas_user_UzQj
+      - MYSQL_DATABASE=sas_db_jWA3
+      - MYSQL_PASSWORD_FILE=/run/secrets/user-password-{{ SECRET_VERSION }}
+    volumes:
+      - type: bind
+        source: /opt/sas/sas/mysql/
+        target: /var/lib/mysql
+      - type: bind
+        source: /var/log/sas/mysql
+        target: /var/log/mysql
+    healthcheck:
+      test: [ "CMD-SHELL", "MYSQL_PWD=$$(cat /run/secrets/root-password-{{ SECRET_VERSION }}) mariadb-admin ping -h localhost -u root" ]
+      interval: 30s
+      start_period: 30s
+      timeout: 7s
+      retries: 3
+    deploy:
+      mode: replicated
+      replicas: 1
+      labels: [ APP=proxysql ]
+      restart_policy:
+        condition: any
+        delay: 5s
+        max_attempts: 3
+        window: 60s
+      update_config:
+        parallelism: 1
+        delay: 10s
+        failure_action: rollback
+        order: stop-first
+        monitor: 60s
+        max_failure_ratio: 0.3
+      placement:
+        constraints:
+          - node.role == manager
+
+  rabbitmq:
+    image: {{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/rabbitmq:release-3.13.5
+    networks:
+      - secure-admin-network
+    ports:
+      - "1883:1883"
+    secrets:
+      - ldap-password-{{ SECRET_VERSION }}
+    environment:
+      - RABBITMQ_DEFAULT_USER=sas_rabbit_user
+      - RABBITMQ_DEFAULT_PASS={{ LDAP_PASSWORD }}
+      - RABBITMQ_DEFAULT_VHOST={{ DOMAIN }}
+      - LDAP_PASSWORD_FILE=/run/secrets/ldap-password-{{ SECRET_VERSION }}
+      - LDAP_HOST=ldap
+      - LDAP_ADMIN_USER=cn=admin,dc=Manager,dc=Private
+      - LDAP_ENABLED=true
+      - MQTT_TLS=true
+    healthcheck:
+      test: 'nc -z 127.0.0.1 1883 || exit 1'
+      interval: 1s
+      timeout: 3s
+      retries: 30
+    volumes:
+      - type: bind
+        source: /opt/sas/sas/rabbitmq/
+        target: /var/lib/rabbitmq
+      - type: bind
+        source: /etc/ssl/letsencrypt
+        target: /etc/ssl/letsencrypt
+      - type: bind
+        source: /etc/ssl/selfsigned
+        target: /etc/ssl/selfsigned
+    deploy:
+      replicas: 1
+      mode: replicated
+      update_config:
+        parallelism: 2
+        delay: 10s
+        order: start-first
+        failure_action: rollback
+      placement:
+        constraints:
+          - node.role == manager
+      restart_policy:
+        condition: any
+        delay: 5s
+        max_attempts: 3
+        window: 60s
+
+  memcached:
+    image: {{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/memcached:{{ MEMCACHED_VERSION }}
+    healthcheck:
+      test: "echo 'stats' | nc -w 1 127.0.0.1 11211 | grep get_hits || exit 1;"
+      interval: 30s
+      start_period: 15s
+      timeout: 7s
+      retries: 3
+    deploy:
+      mode: replicated
+      replicas: 1
+      restart_policy:
+        condition: any
+        delay: 5s
+        max_attempts: 3
+        window: 60s
+      update_config:
+        parallelism: 2
+        delay: 5s
+        monitor: 30s
+        order: start-first
+        failure_action: rollback
+      placement:
+        constraints:
+          - node.role == manager
+    networks:
+      - secure-admin-network
+
+  lsc:
+    image: {{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/lsc:{{ LSC_VERSION }}
+    environment:
+      - LDAP_ACCOUNT=admin
+      - LDAP_DOMAIN=ldap
+      - LDAP_PASSWORD_FILE=/run/secrets/ldap-password-{{ SECRET_VERSION }}
+      - MYSQL_PASSWORD_FILE=/run/secrets/user-password-{{ SECRET_VERSION }}
+      - MYSQL_USER=sas_user_UzQj
+      - MYSQL_DOMAIN=mysql
+      - MYSQL_PORT=3306
+      - MYSQL_DB=sas_db_jWA3
+    secrets:
+      - ldap-password-{{ SECRET_VERSION }}
+      - user-password-{{ SECRET_VERSION }}
+    networks:
+      - secure-admin-network
+    deploy:
+      mode: replicated
+      replicas: 1
+      restart_policy:
+        condition: any
+        delay: 5s
+        max_attempts: 3
+        window: 60s
+      update_config:
+        parallelism: 2
+        delay: 5s
+        monitor: 30s
+        order: start-first
+        failure_action: rollback
+      placement:
+        constraints:
+          - node.role == manager
+
+  ldap:
+    image: {{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/ldap:{{ OPENLDAP_VERSION}}
+    ports:
+      - "389:389"
+      - "636:636"
+    secrets:
+      - ldap-password-{{ SECRET_VERSION }}
+      - master-password-{{ SECRET_VERSION }}
+    environment:
+      - LDAP_ORGANISATION={{ DOMAIN }}
+      - LDAP_DOMAIN=Manager.Private
+      - LDAP_ADMIN_PASSWORD_FILE=/run/secrets/ldap-password-{{ SECRET_VERSION }}
+      - LDAP_BACKUP_CONFIG_CRON_EXP=0 22 * * *
+      - LDAP_BACKUP_DATA_CRON_EXP=10 22 * * *
+      - LDAP_TLS=true
+      - LDAP_TLS_ENFORCE=false
+      - LDAP_TLS_VERIFY_CLIENT=try
+      - LDAP_BACKUP_TTL=7
+      - LDAP_LOG_LEVEL=256
+      - MASTER_ACCOUNT_PASSWORD_FILE=/run/secrets/master-password-{{ SECRET_VERSION }}
+    volumes:
+      - type: bind
+        source: /opt/sas/sas/keys/ldap
+        target: /var/lib/ldap
+      - type: bind
+        source: /opt/sas/sas/keys/config
+        target: /etc/ldap/slapd.d
+      - type: bind
+        source: /opt/sas/sas/keys/backups/
+        target: /data/backup
+      - type: bind
+        source: /etc/ssl/letsencrypt
+        target: /etc/ssl/letsencrypt
+      - type: bind
+        source: /etc/ssl/selfsigned
+        target: /etc/ssl/selfsigned
+    deploy:
+      mode: replicated
+      replicas: 1
+      restart_policy:
+        condition: any
+        delay: 5s
+        max_attempts: 3
+        window: 60s
+      update_config:
+        parallelism: 2
+        delay: 5s
+        monitor: 30s
+        order: start-first
+        failure_action: rollback
+      placement:
+        constraints:
+          - node.role == manager
+    networks:
+      - secure-admin-network
+
+  api:
+    image: {{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/sas-server:{{ SAS_SERVER_VERSION }}
+    networks:
+      - secure-admin-network
+    secrets:
+      - user-password-{{ SECRET_VERSION }}
+      - ldap-password-{{ SECRET_VERSION }}
+      - sas-encryption-password-{{ SECRET_VERSION }}
+    environment:
+      SERVICE_ROLE: api
+      SAS_DB_PASS_FILE: /run/secrets/user-password-{{ SECRET_VERSION }}
+      INTERNAL_LDAP_PASSWORD_FILE: /run/secrets/ldap-password-{{ SECRET_VERSION }}
+      SAS_INSTANCE_ENCRYPTION_KEY_FILE: /run/secrets/sas-encryption-password-{{ SECRET_VERSION }}
+      RABBITMQ_PASSWORD_FILE: /run/secrets/ldap-password-{{ SECRET_VERSION }}
+    ports:
+      - "83:80"
+    env_file:
+      - sas.env
+    volumes:
+      - type: bind
+        source: /opt/sas/sas/code
+        target: /var/www/
+      - type: bind
+        source: /opt/sas/sas/keys/gpg/
+        target: /var/www/.gpg/
+      - type: bind
+        source: /opt/sas/sas/keys/master/
+        target: /opt/sas/pgp/master/
+      - type: bind
+        source: /opt/sas/sas/storage/
+        target: /var/www/storage
+      - type: bind
+        source: /opt/sas/sas/api/maintenance
+        target: /var/www/api/www/maintenance/
+      - type: bind
+        source: /opt/sas/sas/api/static/assets
+        target: /var/www/admin/www/assets
+      - coredumps_vol:/var/log/apache2/dump
+    deploy:
+      replicas: 1
+      mode: replicated
+      update_config:
+        parallelism: 2
+        delay: 10s
+        order: start-first
+        failure_action: rollback
+      placement:
+        constraints:
+          - node.role == manager
+      restart_policy:
+        condition: any
+        delay: 5s
+        max_attempts: 3
+        window: 60s
+
+  sas:
+    image: {{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/sas-server:{{ SAS_SERVER_VERSION }}
+    networks:
+      - secure-admin-network
+    secrets:
+      - user-password-{{ SECRET_VERSION }}
+      - secure-admin-password-{{ SECRET_VERSION }}
+      - ldap-password-{{ SECRET_VERSION }}
+      - sas-encryption-password-{{ SECRET_VERSION }}
+    ports:
+      - "81:80"
+    environment:
+      SERVICE_ROLE: admin
+      SAS_DB_PASS_FILE: /run/secrets/user-password-{{ SECRET_VERSION }}
+      PORTAINER_PASSWORD_FILE: /run/secrets/secure-admin-password-{{ SECRET_VERSION }}
+      INTERNAL_LDAP_PASSWORD_FILE: /run/secrets/ldap-password-{{ SECRET_VERSION }}
+      RABBITMQ_PASSWORD_FILE: /run/secrets/ldap-password-{{ SECRET_VERSION }}
+      SAS_INSTANCE_ENCRYPTION_KEY_FILE: /run/secrets/sas-encryption-password-{{ SECRET_VERSION }}
+    env_file:
+      - sas.env
+    volumes:
+      - type: bind
+        source: /opt/sas/sas/code
+        target: /var/www/
+      - type: bind
+        source: /opt/sas/sas/storage/
+        target: /var/www/storage
+      - type: bind
+        source: /opt/sas/sas/api/maintenance
+        target: /var/www/api/www/maintenance/
+      - type: bind
+        source: /opt/sas/sas/admin/static/assets
+        target: /var/www/admin/www/assets
+      - type: bind
+        source: /opt/sas/sas/keys/gpg/
+        target: /var/www/.gpg/
+      - type: bind
+        source: /opt/sas/sas/keys/master/
+        target: /opt/sas/pgp/master/
+      - type: bind
+        source: /opt/sas/updater
+        target: /release/process
+      - coredumps_vol:/var/log/apache2/dump
+      - /var/run/docker.sock:/var/run/docker.sock
+    deploy:
+      replicas: 1
+      mode: replicated
+      update_config:
+        parallelism: 2
+        delay: 10s
+        order: start-first
+        failure_action: rollback
+      placement:
+        constraints:
+          - node.role == manager
+      restart_policy:
+        condition: any
+        delay: 5s
+        max_attempts: 3
+        window: 60s
+
+  console:
+    image: {{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/sas-server:{{ SAS_SERVER_VERSION }}
+    networks:
+      - secure-admin-network
+    healthcheck:
+      test: 'service cron status | grep "cron is running" || exit 1'
+      interval: 30s
+      start_period: 10s
+      timeout: 3s
+      retries: 5
+    configs:
+      - source: sas.environment-{{ SAS_VERSION }}
+        target: /sas/env/sas.environment
+    secrets:
+      - user-password-{{ SECRET_VERSION }}
+      - secure-admin-password-{{ SECRET_VERSION }}
+      - ldap-password-{{ SECRET_VERSION }}
+      - sas-encryption-password-{{ SECRET_VERSION }}
+    environment:
+      SERVICE_ROLE: console
+      FORCE_PROVISION: "true"
+      SUPER_ADMIN_NAME: {{ SUPER_ADMIN_NAME }}
+      SUPER_ADMIN_PASSWORD_FILE: /run/secrets/secure-admin-password-{{ SECRET_VERSION }}
+      SAS_DB_PASS_FILE: /run/secrets/user-password-{{ SECRET_VERSION }}
+      PORTAINER_PASSWORD_FILE: /run/secrets/secure-admin-password-{{ SECRET_VERSION }}
+      INTERNAL_LDAP_PASSWORD_FILE: /run/secrets/ldap-password-{{ SECRET_VERSION }}
+      RABBITMQ_PASSWORD_FILE: /run/secrets/ldap-password-{{ SECRET_VERSION }}
+      SAS_INSTANCE_ENCRYPTION_KEY_FILE: /run/secrets/sas-encryption-password-{{ SECRET_VERSION }}
+    env_file:
+      - sas.env
+    volumes:
+      - type: bind
+        source: /opt/sas/sas/code
+        target: /var/www/
+      - type: bind
+        source: /opt/sas/sas/storage/
+        target: /var/www/storage
+      - type: bind
+        source: /opt/sas/sas/console/static/runtime
+        target: /var/www/common/runtime
+      - type: bind
+        source: /opt/sas/sas/api/maintenance
+        target: /var/www/api/www/maintenance/
+      - type: bind
+        source: /opt/sas/sas/keys/gpg/
+        target: /var/www/.gpg/
+      - type: bind
+        source: /etc/ssl/letsencrypt
+        target: /etc/ssl/letsencrypt
+      - type: bind
+        source: /etc/ssl/selfsigned
+        target: /etc/ssl/selfsigned
+      - type: bind
+        source: /opt/sas/sas/keys/master/
+        target: /opt/sas/pgp/master/
+      - coredumps_vol:/var/log/apache2/dump
+      - /var/run/docker.sock:/var/run/docker.sock
+    deploy:
+      replicas: 1
+      mode: replicated
+      update_config:
+        parallelism: 1
+        delay: 10s
+        order: start-first
+        failure_action: rollback
+      placement:
+        constraints:
+          - node.role == manager
+      restart_policy:
+        condition: any
+        delay: 5s
+        max_attempts: 3
+        window: 60s
+
+  backup:
+    image: {{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/mysql-backup:release-3.13.5
+    secrets:
+      - user-password-{{ SECRET_VERSION }}
+    environment:
+      - DB_HOST=mysql
+      - DB_PORT=3306
+      - DB_NAME=sas_db_jWA3
+      - DB_USER=backup_sas_user_UzQj
+      - DB_PASS_FILE=/run/secrets/user-password-{{ SECRET_VERSION }}
+      - BACKUP_RETENTION_PERIOD=7
+    volumes:
+      - type: bind
+        source: /opt/sas/backups/mysql
+        target: /backups
+    deploy:
+      mode: replicated
+      replicas: 1
+      restart_policy:
+        condition: none
+      update_config:
+        parallelism: 2
+        delay: 5s
+        monitor: 30s
+        order: start-first
+        failure_action: continue
+      placement:
+        constraints:
+          - node.role == manager
+    networks:
+      - secure-admin-network

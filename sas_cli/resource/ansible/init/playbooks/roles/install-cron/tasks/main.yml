@@ -1,0 +1,42 @@
+- name: Install Cron
+  ansible.builtin.package:
+    name: "{{ PACKAGE_NAME }}"
+    state: latest
+
+- name: Start Cron service
+  ansible.builtin.systemd_service:
+    state: started
+    name: "{{ SERVICE_NAME }}"
+
+- name: Enable Cron service
+  ansible.builtin.systemd_service:
+    name: "{{ SERVICE_NAME }}"
+    enabled: yes
+    masked: no
+
+- name: Ensure a job "ssl renew" runs at 01:00. Creates an entry like "0 1 * * * sas-cli ssl --action=renew"
+  ansible.builtin.cron:
+    name: "manager ssl renew runs"
+    minute: "0"
+    hour: "1"
+    job: "source /usr/local/lib/sas/bin/activate && sas-cli ssl --action=renew && deactivate"
+
+- name: Ensure a "cleaning procedure" runs at 23:50. Creates an entry like "50 23 * * * sas-cli cleanup"
+  ansible.builtin.cron:
+    name: "Add cleaning command to crontab"
+    minute: "50"
+    hour: "23"
+    job: "source /usr/local/lib/sas/bin/activate && sas-cli cleanup && deactivate"
+
+- name: Ensure a "SAS database backup" runs at 23:15.
+  ansible.builtin.cron:
+    name: "manager sas_backup runs"
+    minute: "15"
+    hour: "23"
+    job: "docker service update --with-registry-auth --force -d sas_backup"
+
+#- name: Restart firewalld on reboot
+#  ansible.builtin.cron:
+#    name: "restart firewall"
+#    special_time: "reboot"
+#    job: "systemctl start firewalld"

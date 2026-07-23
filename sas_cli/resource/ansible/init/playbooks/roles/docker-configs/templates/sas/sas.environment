@@ -1,0 +1,116 @@
+maintenanceModeApi=1
+maintenanceModeAdmin=0
+diskQuotaAccount=209715200
+diskQuotaGroup=209715200
+trafficQuota=1048576000
+elkStatus=1
+elkHost={{ LOCAL_IP }}
+elkPort=9200
+elkTimeout=30
+elkCountTimeout=50
+syncInactiveRemoveLimit=5000
+syncInactiveGroupRemoveLimit=700
+syncPermissionGroupUpdateLimit=200
+currencyExchangeSettings={"cryptoList":"BTC,ETH,XRP","additionalList":"AED","metalsList":"XAU,XAG","classicList":"EUR,BGN,CAD,BRL,HUF,DKK,JPY,ILS,TRY,RON,GBP,PHP,HRK,NOK,USD,MXN,AUD,IDR,KRW,HKD,ZAR,ISK,CZK,THB,MYR,NZD,PLN,SEK,RUB,CNY,SGD,CHF,INR","currencyDataFeedToken":"","currencyDataFeedPriority":"10","currencyDataFeedStatus":"1","currencyDataFeedTokenStatus":"0","currencyDataFeedProviderType":"classic,metal","cryptoCompareToken":"","cryptoComparePriority":"10","cryptoCompareStatus":"1","cryptoCompareTokenStatus":"0","cryptoCompareProviderType":["crypto"],"currencyLayerToken":"","currencyLayerPriority":"10","currencyLayerStatus":"1","currencyLayerTokenStatus":"0","currencyLayerProviderType":"classic,metal","fixerToken":"","fixerPriority":"10","fixerStatus":"1","fixerTokenStatus":"0","fixerProviderType":"classic,metal","europeanCentralBankPriority":"10","europeanCentralBankStatus":"1","europeanCentralBankProviderType":["classic"],"exchangeRatesApiPriority":"10","exchangeRatesApiStatus":"1","exchangeRatesApiProviderType":["classic"],"cacheTtl":"3600"}
+twoFactorMessageHeader=X-SecureGroup-messagetype: emailchat
+twoFactorAllowUnencrypted=1
+accountDomains=["{{ DOMAIN }}"]
+autoCheckPeriod=2
+shortUrlExpirationTime=1440
+shortUrlRemoveTime=2880
+domain={{ DOMAIN }}
+pushThreshold=a:4:{s:9:"available";a:2:{s:9:"threshold";s:1:"1";s:13:"idleThreshold";s:1:"1";}s:4:"wifi";a:2:{s:3:"low";a:2:{s:9:"threshold";s:2:"15";s:13:"idleThreshold";s:2:"25";}s:6:"normal";a:2:{s:9:"threshold";s:1:"5";s:13:"idleThreshold";s:2:"10";}}s:7:"unknown";a:2:{s:4:"good";a:2:{s:3:"low";a:2:{s:9:"threshold";s:2:"20";s:13:"idleThreshold";s:2:"30";}s:6:"normal";a:2:{s:9:"threshold";s:2:"10";s:13:"idleThreshold";s:2:"20";}}s:3:"bad";a:2:{s:3:"low";a:2:{s:9:"threshold";s:2:"40";s:13:"idleThreshold";s:2:"50";}s:6:"normal";a:2:{s:9:"threshold";s:2:"20";s:13:"idleThreshold";s:2:"30";}}}s:3:"lte";a:2:{s:4:"good";a:2:{s:3:"low";a:2:{s:9:"threshold";s:2:"10";s:13:"idleThreshold";s:2:"20";}s:6:"normal";a:2:{s:9:"threshold";s:1:"5";s:13:"idleThreshold";s:2:"15";}}s:3:"bad";a:2:{s:3:"low";a:2:{s:9:"threshold";s:2:"20";s:13:"idleThreshold";s:2:"30";}s:6:"normal";a:2:{s:9:"threshold";s:2:"10";s:13:"idleThreshold";s:2:"20";}}}}
+maxErrorRequestsForPermanentBan=300
+maxErrorRequestsForTemporaryBan=100
+maxErrorRequestsPerDayForTemporaryBan=30
+temporaryBanTime=2880
+permanentBanTime=86400
+maxLifeTimeForInactiveBanRecords=129600
+host={{ LOCAL_IP }}
+port=389
+timeout=5
+baseDn=DC=manager,DC=private
+bindDn=cn=admin,dc=Manager,dc=Private
+usersFilter=(&(objectClass=user)(memberOf=cn=SecureOsActive,ou=Users,dc=Manager,dc=Private))
+userLoginFilter=(&(objectClass=user)(memberOf=cn=SecureOsActive,ou=Users,dc=Manager,dc=Private))
+usersFilterAndroidOs=(&(objectClass=user)(|(memberOf=cn=SecChatActiveCAN1,ou=Groups-Production,dc=Manager,dc=Private)(memberOf=cn=SecureVoice_Active,ou=Groups-Production,dc=Manager,dc=Private)(memberOf=cn=Active_WDS,ou=Groups-Production,dc=Manager,dc=Private))(!(|(memberOf=cn=SecurePhoneActiveTest,ou=SecurePhoneTest,dc=Manager,dc=Private)(memberOf=cn=SecurePhoneSuspendedTest,ou=SecurePhoneTest,dc=Manager,dc=Private))))
+usersFilterAndroidOsEnvironmentOU=ou=WHMCSPreProd,dc=Manager,dc=Private
+usersFilterKnox=ou=WHMCSPreProdKnox,dc=Manager,dc=Private
+groupAdminFilter=(&(objectClass=user)(memberOf=CN=%GROUP_NAME%,ou=Groups,dc=Manager,dc=Private)(memberOf=CN=SP_Administrator,OU=Permissions,DC=manager,DC=private))
+permissionsDn=ou=Permissions
+visibilityGroupsDn=ou=Groups
+permissionGroupsDn=ou=PermissionGroups
+bindPassword={{ LDAP_PASSWORD }}
+ssl=0
+tls=0
+syncPeriod=2
+autoFetchADDataPeriod=5
+attrUid=mail
+attrDisplayName=displayname
+administrator=SP_Administrator
+powerUser=SP_Power User
+limitedUser=SP_Limited User
+activeUsersLdapGroup=cn=SecureOsActive,ou=Users,dc=Manager,dc=Private
+suspendedUsersLdapGroup=cn=SecureOsSuspended,ou=Users,dc=Manager,dc=Private
+suspendedAndroidOsUsersLdapGroup=cn=SecureOsSuspended,ou=Users,dc=Manager,dc=Private
+exchangeAPIHost=http://{{ LOCAL_IP }}:9000
+exchangeDomainController=dc.manager.private
+exchangeAPIStatusToken=1
+retentionPolicyAdAttribute=msexchmailboxtemplatelink
+retentionPolicyAdPattern=CN=Retention Policies Container,CN=secureemail,CN=Microsoft Exchange,CN=Services,CN=Configuration,DC=manager,DC=private
+callbackUrl=https://{{ DOMAIN }}:8333
+secureChatGroup=cn=SecureOsActive,ou=Users,dc=Manager,dc=Private
+secureVoiceGroup=cn=SecureOsActive,ou=Users,dc=Manager,dc=Private
+secureEmailGroup=cn=SecureOsActive,ou=Users,dc=Manager,dc=Private
+smtpServer={{ LOCAL_IP }}
+smtpUsername=noreply@{{ DOMAIN }}
+smtpPassword={{ PASSWORD }}
+smtpPort=25
+mailFrom=noreply@{{ DOMAIN }}
+testEmail=noreply@{{ DOMAIN }}
+supportEmail=support@{{ DOMAIN }}
+salesEmail=sales@{{ DOMAIN }}
+mailing=1
+failCounterMail=0
+failCounterXmpp=0
+xmppChannel=0
+notify=0
+autoFetchServiceDetailsPeriod=30
+inactiveRemoveTimeout=30
+inactiveRemoveTimeoutForGroup=3
+appBackupLifeTime=90
+notificationsLifeTime=60
+transactionsLifeTime=30
+systemLogsLifeTime=7
+openfireLogsLifeTime=1
+kamailioLogsLifeTime=1
+homerLogsLifeTime=3
+externalRequestsLifeTime=30
+dockerLogsLifeTime=7
+simLogsLifetime=30
+mailLogLifeTime=30
+openfireDbBackupsLifeTime=7
+sasDbBackupsLifeTime=7
+voipDbBackupsLifeTime=7
+sasPgpKeysBackupsLifeTime=7
+smDbBackupsLifeTime=7
+trafficStatisticLifeTime=180
+loginScreenBackgroundColor=#948D7D
+navbarColor=#948D7D
+copyright=© SAS Secure Administration System
+bodyColor=#e2e2e2
+autoUpdateStatus=0
+autoDownload=1
+expirationTime=1440
+samlStatus=0
+nameIdFormat=urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress
+pgpLdapSsl=0
+pgpLdapTls=0
+pgpLdapHost=ldap
+pgpLdapPort=389
+pgpLdapTimeout=15
+pgpLdapBaseDn=OU=PGP Keys,DC=Manager,DC=Private
+pgpLdapBindDn=cn=admin,dc=Manager,dc=Private
+pgpLdapBindPassword={{ LDAP_PASSWORD }}
+pgpUniversal=https://keyserver.ubuntu.com
+pgpUniversalStatus=0

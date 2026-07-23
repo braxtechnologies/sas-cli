@@ -1,0 +1,22 @@
+#!/bin/bash
+
+BASE_FOLDER=/opt/sas/updater
+
+while true; do
+  UPDATE_FILE=${BASE_FOLDER}/update.zip
+  if [ -f "$UPDATE_FILE" ]; then
+    mkdir ${BASE_FOLDER}/temp/
+    unzip $UPDATE_FILE -d ${BASE_FOLDER}/temp/
+    rm -f $UPDATE_FILE
+
+    if [ -f "${BASE_FOLDER}/temp/sas-cli.conf" ]; then
+      source /usr/local/lib/sas/bin/activate && sas-cli migrate --external --path=${BASE_FOLDER}/temp/
+      rm -rf ${BASE_FOLDER}/temp
+      echo -e "\n\n\n\n\n\n\n\n\n\n" >>/var/log/sas/updater/sasUpdater.log
+    else
+      rm -rf ${BASE_FOLDER}/temp
+      echo -e "PLAY RECAP\nFAILED!\nIncorrect artifact structure\n\n\n\n\n\n\n\n\n\n" >>/var/log/sas/updater/sasUpdater.log
+    fi
+  fi
+  sleep 10
+done

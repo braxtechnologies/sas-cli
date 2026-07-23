@@ -1,0 +1,35 @@
+.nh
+.TH "sas-cli" "1" "FEBRUARY 2024" "SAS" "SAS cli User Manuals"
+
+.SH NAME
+.PP
+sas-cli cleanup - Cleanup SAS instance command
+
+.SH SYNOPSIS
+.PP
+\fBsas-cli\fP cleanup
+[\fB--force\fP]
+
+.SH DESCRIPTION
+.PP
+Cleanup SAS Instance dangling images, logs, unused containers, networks, anonymous volumes
+
+.SH OPTIONS
+.PP
+[\fB--force\fP]
+   Initiate Deep Cleaning Procedure
+
+.PP
+\fB--help\fP
+  Print usage statement
+
+.SH EXAMPLES
+.SH Cleanup instance
+.EX
+sas-cli cleanup --force
+
+.EE
+
+.SH HISTORY
+.PP
+February 2024, Originally compiled by SAS Team based on source material and internal work.

@@ -1,0 +1,19 @@
+
+---
+# Ubuntu-specific RTPEngine installation using official repositories (24.04+)
+- name: Install rtpengine package from official repositories for Ubuntu 24.04+
+  ansible.builtin.apt:
+    name: rtpengine
+    state: present
+    update_cache: yes
+
+- name: Comment AmbientCapabilities line in rtpengine.service file for Ubuntu Official
+  ansible.builtin.lineinfile:
+    path: /lib/systemd/system/rtpengine.service
+    regexp: '^AmbientCapabilities='
+    line: '#AmbientCapabilities=CAP_NET_ADMIN CAP_SYS_NICE'
+    state: present
+
+- name: Force systemd to reread configs for RTPEngine (Ubuntu Official)
+  ansible.builtin.systemd:
+    daemon_reload: yes

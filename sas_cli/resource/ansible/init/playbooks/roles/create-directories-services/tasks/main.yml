@@ -1,0 +1,171 @@
+- name: Install rsyslog for Debian
+  ansible.builtin.apt:
+    name: rsyslog
+    state: present
+
+- name: Create multiple directories for SAS logs
+  file:
+    path: "{{ item }}"
+    state: directory
+    mode: 0777
+    owner: root
+    group: root
+  register: file_output
+  loop:
+    - /var/log/sas
+    - /var/log/sas/elasticsearch
+    - /var/log/sas/openfire
+    - /var/log/sas/kamailio
+    - /var/log/sas/updater
+    - /var/log/sas/mysql
+
+- name: Create 'sasUpdater.log' file
+  file:
+    path: /var/log/sas/updater/sasUpdater.log
+    state: touch
+    owner: root
+    group: root
+    mode: 0777
+
+- name: Create multiple directories for SAS configuration
+  file:
+    path: "{{ item }}"
+    state: directory
+    mode: 0755
+    owner: sas
+    group: sas
+  register: file_output
+  loop:
+    - /etc/sas
+    - /etc/sas/rsyslog.d
+    - /etc/sas/systemd
+    - /etc/systemd/system/
+
+- name: Create main SAS data directories
+  file:
+    path: "{{ item }}"
+    state: directory
+    mode: 0777
+    owner: sas
+    group: sas
+  register: file_output
+  loop:
+    - /opt/sas
+    - /opt/sas/sas
+    - /opt/sas/updater
+    - /opt/sas/ssl/letsencrypt
+    - /opt/sas/ssl/selfsigned
+    - /opt/sas/deploy/tmp
+    - /opt/sas/config
+    - /opt/sas/backups/mysql
+
+- name: Create SAS Web Admin directories
+  file:
+    path: "/opt/sas/sas/{{ item }}"
+    state: directory
+    mode: 0777
+    owner: sas
+    group: sas
+  register: file_output
+  loop:
+    - code
+    - mysql
+    - rabbitmq
+    - storage
+    - api/static/assets
+    - admin/static/assets
+    - console/static/runtime
+    - api/maintenance
+    - keys
+    - keys/ldap
+    - keys/backups
+    - keys/config
+    - keys/gpg
+    - keys/master
+
+- name: Ensure storage .gitignore exists for storage healthcheck
+  ansible.builtin.copy:
+    dest: /opt/sas/sas/storage/.gitignore
+    content: |
+      *
+      !.htaccess
+      !.gitignore
+    owner: sas
+    group: sas
+    mode: 0644
+
+- name: Create a symbolic link for SAS
+  ansible.builtin.file:
+    src: /opt/sas/ssl/letsencrypt
+    dest: /etc/ssl/letsencrypt
+    owner: sas
+    group: sas
+    state: link
+
+- name: Create a symbolic link for SAS self-signed certificate
+  ansible.builtin.file:
+    src: /opt/sas/ssl/selfsigned
+    dest: /etc/ssl/selfsigned
+    owner: sas
+    group: sas
+    state: link
+
+- name: Copy "sas.update.watcher.conf" file to /etc/sas/rsyslog.d
+  copy:
+    src: "sas.update.watcher.conf"
+    dest: /etc/sas/rsyslog.d/sas.update.watcher.conf
+    mode: 0644
+    owner: sas
+    group: sas
+
+- name: Make a link "/etc/rsyslog.d/sas.update.watcher.conf" to "sas.update.watcher.conf" file.
+  ansible.builtin.file:
+    src: /etc/sas/rsyslog.d/sas.update.watcher.conf
+    dest: /etc/rsyslog.d/sas.update.watcher.conf
+    owner: sas
+    group: sas
+    state: link
+
+- name: Copy "sas.update.watcher.service" file to /etc/sas/systemd
+  copy:
+    src: "sas.update.watcher.service"
+    dest: /etc/sas/systemd/sas.update.watcher.service
+    mode: 0644
+    owner: sas
+    group: sas
+
+- name: Make a link "/etc/systemd/system/sas.update.watcher.service" to "sas.update.watcher.service" file.
+  ansible.builtin.file:
+    src: /etc/sas/systemd/sas.update.watcher.service
+    dest: /etc/systemd/system/sas.update.watcher.service
+    owner: sas
+    group: sas
+    state: link
+
+- name: Copy executable service file "sas-update-watcher" to /usr/local/bin/
+  copy:
+    src: "sas-update-watcher"
+    dest: /usr/local/bin/sas-update-watcher
+    mode: 0755
+    owner: sas
+    group: sas
+
+- name: Copy executable  file "dockerServiceStatus" to /usr/local/bin/
+  copy:
+    src: "dockerServiceStatus"
+    dest: /usr/local/bin/dockerServiceStatus
+    mode: 0755
+    owner: sas
+    group: sas
+
+- name: Restart rsyslog service
+  ansible.builtin.systemd_service:
+    state: restarted
+    daemon_reload: true
+    name: rsyslog
+
+- name: Start sas.update.watcher service
+  ansible.builtin.systemd_service:
+    enabled: true
+    name: sas.update.watcher
+    state: started

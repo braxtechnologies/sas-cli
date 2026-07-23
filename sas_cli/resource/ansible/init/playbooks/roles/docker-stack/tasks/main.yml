@@ -1,0 +1,70 @@
+- name: Copy templates to tmp folder
+  ansible.builtin.template:
+    src: "{{ item }}"
+    dest: "/opt/sas/deploy/{{ item }}"
+    owner: sas
+    group: sas
+    mode: '0644'
+  loop:
+    - docker-stack-logs.yml
+    - docker-stack-proxy.yml
+    - docker-stack-sas.yml
+    - docker-stack-updater.yml
+    - sas.env
+
+- name: Deploy Logs Stack
+  community.docker.docker_stack:
+    state: present
+    name: logs
+    compose:
+      - /opt/sas/deploy/docker-stack-logs.yml
+    with_registry_auth: yes
+    resolve_image: changed
+    prune: true
+
+- name: Deploy Poxy Stack
+  community.docker.docker_stack:
+    state: present
+    name: proxy
+    compose:
+      - /opt/sas/deploy/docker-stack-proxy.yml
+    with_registry_auth: yes
+    resolve_image: changed
+    prune: true
+
+- name: Deploy SAS Stack
+  community.docker.docker_stack:
+    state: present
+    name: sas
+    compose:
+      - /opt/sas/deploy/docker-stack-sas.yml
+    with_registry_auth: yes
+    resolve_image: changed
+    prune: true
+
+- name: Deploy Updater Stack
+  community.docker.docker_stack:
+    state: present
+    name: updater
+    compose:
+      - /opt/sas/deploy/docker-stack-updater.yml
+    with_registry_auth: yes
+    resolve_image: changed
+    prune: true
+
+- name: Remove temporary stack files
+  ansible.builtin.file:
+    path: "/opt/sas/deploy/{{ item }}"
+    state: absent
+  loop:
+    - docker-stack-logs.yml
+    - docker-stack-proxy.yml
+    - docker-stack-sas.yml
+    - docker-stack-updater.yml
+    - sas.env
+
+- name: Create runtime folder for SAS
+  file:
+    path: "/opt/sas/sas/code/api/runtime"
+    state: directory
+    mode: 0777

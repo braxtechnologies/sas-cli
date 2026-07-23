@@ -1,0 +1,35 @@
+.nh
+.TH "sas-cli" "1" "FEBRUARY 2024" "SAS" "SAS cli User Manuals"
+
+.SH NAME
+.PP
+sas-cli install - Install additional SAS service
+
+.SH SYNOPSIS
+.PP
+\fBsas-cli\fP install
+[\fB--service\fP[=\fISERVICE\fP]]
+
+.SH DESCRIPTION
+.PP
+This command provides the capability to add extra SAS services to your server. Among these services are options for monitoring service health, including the Zabbix agent, Wazuh agent and internal monitoring through Prometheus and
+ Grafana. Additionally, you can utilize other services like the Openfire XMPP server and Kamailio VoIP server for SecureChat functionality.
+
+.SH OPTIONS
+.PP
+[\fB--service\fP[=\fIopenfire|kamailio|portainer|grafana|zabbix|wazuh|homer|ntp|dnscrypt\fP]]
+   Optional Service to install.
+
+.PP
+\fB--help\fP
+  Print usage statement
+
+.SH EXAMPLES
+.SH Install an Openfire service
+.EX
+sas-cli install --service=openfire
+.EE
+
+.SH HISTORY
+.PP
+February 2024, Originally compiled by SAS Team based on source material and internal work.

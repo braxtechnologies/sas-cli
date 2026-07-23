@@ -1,0 +1,40 @@
+- name: Create multiple directories for SAS logs
+  file:
+    path: "/opt/sas/ssl/selfsigned/"
+    state: directory
+    mode: 0755
+    owner: sas
+    group: sas
+  register: file_output
+
+- name: Copy executable  file "generateSelfSigned" to /usr/local/bin/
+  copy:
+    src: "generateSelfSigned"
+    dest: /usr/local/bin/generateSelfSigned
+    mode: 0755
+    owner: sas
+    group: sas
+
+- name: Copy root.crt to /etc/ssl/selfsigned/
+  copy:
+    src: "root.crt"
+    dest: /opt/sas/ssl/selfsigned/root.crt
+    mode: 0755
+    owner: sas
+    group: sas
+
+- name: Generate self-signed certificate
+  ansible.builtin.command:
+    cmd: "/usr/local/bin/generateSelfSigned {{ DOMAIN }}"
+    chdir: /opt/sas/ssl/selfsigned/
+
+- name: Secure permissions for the self-signed certificates (no world access)
+  ansible.builtin.shell: |
+    set -e
+    chmod -R o-rwx /etc/ssl/selfsigned/
+    find /etc/ssl/selfsigned/ -type d -exec chmod 750 {} +
+    find /etc/ssl/selfsigned/ -type f -exec chmod 640 {} +
+    chown -R root:sas /etc/ssl/selfsigned/ || true
+  args:
+    executable: /bin/bash
+  ignore_errors: true

@@ -1,0 +1,129 @@
+- name: Ensure default user shell timeout is configured in /etc/profile
+  ansible.builtin.lineinfile:
+    path: /etc/profile
+    line: readonly TMOUT=900 ; export TMOUT
+    insertafter: "EOF"
+    state: present
+
+- name: Ensure filesystem integrity is regularly checked
+  ansible.builtin.cron:
+    name: "filesystem integrity check"
+    minute: "0"
+    hour: "5"
+    job: "/usr/sbin/aide --check"
+
+- name: Ensure core dumps are restricted - sysctl. Create /etc/security/limits.d/dumps.conf
+  ansible.builtin.lineinfile:
+    path: /etc/security/limits.d/dumps.conf
+    state: present
+    create: yes
+    line: '* hard core 0'
+
+- name: Ensure core dumps are restricted - sysctl. Put fs.suid_dumpable = 0 to /etc/sysctl.d/99-sysctl.conf
+  ansible.builtin.lineinfile:
+    path: /etc/sysctl.d/99-sysctl.conf
+    state: present
+    create: yes
+    insertafter: "EOF"
+    line: 'fs.suid_dumpable = 0'
+
+- name: Ensure core dumps are restricted - sysctl. Sysctl set fs.suid_dumpable = 0
+  ansible.posix.sysctl:
+    name: fs.suid_dumpable
+    value: '0'
+    sysctl_set: true
+    state: present
+    reload: true
+
+- name: Install systemd-coredump for Debian
+  ansible.builtin.apt:
+    name: systemd-coredump
+    state: present
+  when:
+    - ansible_facts['os_family'] == "Debian"
+
+- name: Ensure core dumps are restricted - sysctl. Edit coredumps.conf - Storage=none
+  ansible.builtin.lineinfile:
+    path: /etc/systemd/coredump.conf
+    state: present
+    regexp: '#Storage'
+    line: 'Storage=none'
+
+- name: Ensure core dumps are restricted - sysctl. Edit coredumps.conf - ProcessSizeMax=0
+  ansible.builtin.lineinfile:
+    path: /etc/systemd/coredump.conf
+    state: present
+    regexp: '#ProcessSizeMax'
+    line: 'ProcessSizeMax=0'
+
+- name: Ensure core dumps are restricted - sysctl. Reload systemctl daemon
+  ansible.builtin.command:
+    cmd: systemctl daemon-reload
+
+- name: Ensure address space layout randomization (ASLR) is enabled - sysctl
+  ansible.builtin.lineinfile:
+    path: /etc/sysctl.d/99-sysctl.conf
+    state: present
+    create: yes
+    insertafter: "EOF"
+    line: 'kernel.randomize_va_space = 2'
+
+- name: Ensure address space layout randomization (ASLR) is enabled - sysctl
+  ansible.posix.sysctl:
+    name: kernel.randomize_va_space
+    value: '2'
+    sysctl_set: true
+    state: present
+    reload: true
+
+- name: Ensure local login warning banner is configured properly - banner text
+  ansible.builtin.shell: |
+    echo 'Authorized uses only. All activity may be monitored and reported.' > /etc/issue
+
+- name: Ensure remote login warning banner is configured properly - banner text
+  ansible.builtin.shell: |
+    echo 'Authorized uses only. All activity may be monitored and reported.' > /etc/issue.net
+
+- name: Disable IPv6. Put net.ipv6.conf.all.disable_ipv6 = 1 to /etc/sysctl.d/99-sysctl.conf
+  ansible.builtin.blockinfile:
+    path: /etc/sysctl.d/99-sysctl.conf
+    state: present
+    create: yes
+    insertafter: "EOF"
+    block: |
+      net.ipv6.conf.all.disable_ipv6 = 1
+      net.ipv6.conf.default.disable_ipv6 = 1
+
+- name: Disable IPv6. Sysctl set net.ipv6.route.flush = 1 and net.ipv6.conf.all.disable_ipv6=1
+  ansible.posix.sysctl:
+    name: "{{ item }}"
+    value: '1'
+    sysctl_set: true
+    state: present
+    reload: true
+  loop:
+    - net.ipv6.conf.all.disable_ipv6
+    - net.ipv6.conf.default.disable_ipv6
+    - net.ipv6.route.flush
+
+- name: Ensure suspicious packets are logged. Put net.ipv4.conf.all.log_martians = 1 to /etc/sysctl.d/99-sysctl.conf
+  ansible.builtin.blockinfile:
+    path: /etc/sysctl.d/99-sysctl.conf
+    state: present
+    create: yes
+    insertafter: "EOF"
+    block: |
+      net.ipv4.conf.all.log_martians = 1
+      net.ipv4.conf.default.log_martians = 1
+
+- name: Ensure suspicious packets are logged. Sysctl set  net.ipv4.conf.all.log_martians = 1 and net.ipv4.conf.default.log_martians=1
+  ansible.posix.sysctl:
+    name: "{{ item }}"
+    value: '1'
+    sysctl_set: true
+    state: present
+    reload: true
+  loop:
+    - net.ipv4.conf.all.log_martians
+    - net.ipv4.conf.default.log_martians
+    - net.ipv4.route.flush

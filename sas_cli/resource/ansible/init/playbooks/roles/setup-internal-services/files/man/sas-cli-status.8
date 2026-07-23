@@ -1,0 +1,34 @@
+.nh
+.TH "sas-cli" "1" "FEBRUARY 2024" "SAS" "SAS cli User Manuals"
+
+.SH NAME
+.PP
+sas-cli status - show doocker service state
+
+.SH SYNOPSIS
+.PP
+\fBsas-cli\fP status
+[\fB--service\fP[=\fIDocker Service\fP]]
+
+.SH DESCRIPTION
+.PP
+Get the SAS docker service current state.
+
+.SH OPTIONS
+.PP
+[\fB--service\fP[=\fIDocker Service\fP]]
+   host "docker service". To get all list of services please run: "docker service ls"
+
+.PP
+\fB--help\fP
+  Print usage statement
+
+.SH EXAMPLES
+.SH Get "sas_sas" service status
+.EX
+sas-cli status --service=sas_sas
+
+.EE
+.SH HISTORY
+.PP
+February 2024, Originally compiled by SAS Team based on source material and internal work.

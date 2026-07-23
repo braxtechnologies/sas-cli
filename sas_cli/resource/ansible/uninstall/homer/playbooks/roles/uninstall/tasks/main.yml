@@ -1,0 +1,44 @@
+- name: Remove the Homer stack
+  ansible.builtin.shell:
+    cmd: "docker stack rm homer"
+  when: HOMER_ENABLED | bool
+  ignore_errors: true
+
+- name: "Remove logs menu for homer to SAS"
+  ansible.builtin.shell: "docker service update --force -d --env-rm='HOMER_ENABLED' sas_sas"
+  args:
+    executable: /bin/bash
+  when: HOMER_ENABLED | bool
+
+- name: Remove /opt/sas/homer/postgres directory
+  file:
+    path: /opt/sas/homer/postgres
+    state: absent
+  when: HOMER_ENABLED | bool
+  ignore_errors: true
+
+- name: Create /opt/sas/homer/postgres folder
+  file:
+    path: /opt/sas/homer/postgres
+    state: directory
+    mode: 0777
+    owner: sas
+    group: sas
+  ignore_errors: true
+
+#- name: Disallow traffic in public zone on port 8843/tcp for a Homer access
+#  ansible.builtin.shell:
+#    cmd: "firewall-cmd --zone=public --remove-port=8843/tcp --permanent"
+#  when: HOMER_ENABLED | bool
+
+#- name: Restart firewalld service
+#  ansible.builtin.systemd_service:
+#    state: restarted
+#    name: firewalld
+#  when: HOMER_ENABLED | bool
+
+- name: Restart docker service
+  ansible.builtin.systemd_service:
+    state: restarted
+    name: docker
+  when: HOMER_ENABLED | bool

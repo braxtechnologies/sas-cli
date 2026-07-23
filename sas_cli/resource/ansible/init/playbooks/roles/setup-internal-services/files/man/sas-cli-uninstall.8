@@ -1,0 +1,34 @@
+.nh
+.TH "sas-cli" "1" "FEBRUARY 2024" "SAS" "SAS cli User Manuals"
+
+.SH NAME
+.PP
+sas-cli uninstall - Uninstall additional SAS service
+
+.SH SYNOPSIS
+.PP
+\fBsas-cli\fP uninstall
+[\fB--service\fP[=\fISERVICE\fP]]
+
+.SH DESCRIPTION
+.PP
+This command provides the capability to remove SAS services from your server.
+
+.SH OPTIONS
+.PP
+[\fB--service\fP[=\fIopenfire|kamailio|portainer|grafana|zabbix|wazuh|homer|ntp|dnscrypt\fP]]
+   Optional Service to install.
+
+.PP
+\fB--help\fP
+  Print usage statement
+
+.SH EXAMPLES
+.SH Remove the Openfire service
+.EX
+sas-cli uninstall --service=openfire
+.EE
+
+.SH HISTORY
+.PP
+February 2024, Originally compiled by SAS Team based on source material and internal work.

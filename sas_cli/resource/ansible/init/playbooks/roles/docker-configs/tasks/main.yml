@@ -1,0 +1,88 @@
+- name: Create multiple tmp directories
+  file:
+    path: "/opt/sas/deploy/{{ item }}"
+    state: directory
+    mode: 0755
+    owner: sas
+    group: sas
+  loop:
+    - sas
+    - haproxy
+    - rabbitmq
+    - logs
+
+- name: Copy templates to tmp folder
+  ansible.builtin.template:
+    src: "{{ item }}"
+    dest: "/opt/sas/deploy/{{ item }}"
+    owner: sas
+    group: sas
+    mode: '0644'
+  loop:
+    - sas/mysql.cnf
+    - sas/new-backup-user.sh
+    - haproxy/haproxy.cfg
+    - sas/sas.environment
+    - rabbitmq/preset.json
+    - logs/filebeat.yml
+
+- name: List existing Docker configs
+  ansible.builtin.shell: "docker config ls --format {% raw %}'{{.Name}}'{% endraw %}"
+  register: existing_configs
+  changed_when: false
+
+- name: Create config for SAS Mysql
+  community.docker.docker_config:
+    name: "mysql-sas.cnf-{{ SAS_VERSION }}"
+    data_src: /opt/sas/deploy/sas/mysql.cnf
+    state: present
+  when: "'mysql-sas.cnf-' + SAS_VERSION not in existing_configs.stdout_lines"
+
+- name: Create config for Logs - filebeat.yml
+  community.docker.docker_config:
+    name: "filebeat.xml-{{ SAS_VERSION }}"
+    data_src: /opt/sas/deploy/logs/filebeat.yml
+    state: present
+  when: "'filebeat.xml-' + SAS_VERSION not in existing_configs.stdout_lines"
+
+- name: Create config for SAS - new-backup-user.sh
+  community.docker.docker_config:
+    name: "new-backup-user.sh-{{ SAS_VERSION }}"
+    data_src: /opt/sas/deploy/sas/new-backup-user.sh
+    state: present
+  when: "'new-backup-user.sh-' + SAS_VERSION not in existing_configs.stdout_lines"
+
+- name: Create config for HAProxy - haproxy.cfg
+  community.docker.docker_config:
+    name: "haproxy.cfg-{{ SAS_VERSION }}"
+    data_src: /opt/sas/deploy/haproxy/haproxy.cfg
+    state: present
+  when: "'haproxy.cfg-' + SAS_VERSION not in existing_configs.stdout_lines"
+
+- name: Create SAS environment config for initial deployment
+  community.docker.docker_config:
+    name: "sas.environment-{{ SAS_VERSION }}"
+    data_src: /opt/sas/deploy/sas/sas.environment
+    state: present
+  when: "'sas.environment-' + SAS_VERSION not in existing_configs.stdout_lines"
+
+- name: Remove temporary config files
+  ansible.builtin.file:
+    path: "/opt/sas/deploy/{{ item }}"
+    state: absent
+  loop:
+    - sas/mysql.cnf
+    - sas/new-backup-user.sh
+    - haproxy/haproxy.cfg
+    - sas/sas.environment
+    - logs/filebeat.yml
+
+- name: Remove tmp directories
+  file:
+    path: "/opt/sas/deploy/{{ item }}"
+    state: absent
+  loop:
+    - sas
+    - haproxy
+    - rabbitmq
+    - logs

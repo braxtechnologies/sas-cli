@@ -1,0 +1,147 @@
+- name: Check /opt/sas/homer directory
+  file:
+    path: "{{ item }}"
+    state: directory
+    mode: 0755
+    owner: sas
+    group: sas
+  loop:
+    - /opt/sas/homer/postgres
+    - /opt/sas/deploy
+
+- name: Copy templates to tmp folder
+  ansible.builtin.template:
+    src: "{{ item }}"
+    dest: "/opt/sas/deploy/{{ item }}"
+    owner: sas
+    group: sas
+    mode: '0644'
+  loop:
+    - docker-stack-homer.yml
+    - haproxy.cfg
+    - init-user-db.sh
+
+- name: List existing Docker configs
+  ansible.builtin.shell: "docker config ls --format {% raw %}'{{.Name}}'{% endraw %}"
+  register: existing_configs
+  changed_when: false
+
+- name: Create config for HOMER - init-user-db.sh
+  community.docker.docker_config:
+    name: "homer.sql-{{ SAS_VERSION }}"
+    data_src: /opt/sas/deploy/init-user-db.sh
+    state: present
+  when: "'homer.sql-' + SAS_VERSION not in existing_configs.stdout_lines"
+
+- name: Pull Images
+  community.docker.docker_image:
+    name: "{{ item }}"
+    source: pull
+    pull:
+      platform: amd64
+  loop:
+    - "{{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/homer:{{ HOMER_VERSION }}"
+    - "{{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/heplify:{{ HEPLIFY_VERSION }}"
+    - "timescale/timescaledb:latest-pg11"
+
+- name: Deploy Homer Stack
+  community.docker.docker_stack:
+    state: present
+    name: homer
+    compose:
+      - /opt/sas/deploy/docker-stack-homer.yml
+    with_registry_auth: yes
+    resolve_image: changed
+    prune: true
+
+- name: Remove temporary stack files
+  ansible.builtin.file:
+    path: "/opt/sas/deploy/{{ item }}"
+    state: absent
+  loop:
+    - docker-stack-homer.yml
+    - init-user-db.sh
+
+####### config and restart proxy ########
+- name: Add homer front-end to HAproxy config
+  ansible.builtin.blockinfile:
+    path: /opt/sas/deploy/haproxy.cfg
+    state: present
+    marker: "# {mark} ANSIBLE MANAGED BLOCK for Homer Frontend"
+    insertafter: "#homer_frontend"
+    block: |
+      frontend homerweb
+        bind *:8843 ssl crt /etc/ssl/pem/
+        mode http
+        http-request set-header X-Forwarded-Proto https
+        redirect scheme https if !{ ssl_fc }
+        use_backend homer_backend
+
+- name: Add homer back-end to HAproxy config
+  ansible.builtin.blockinfile:
+    path: /opt/sas/deploy/haproxy.cfg
+    state: present
+    marker: "# {mark} ANSIBLE MANAGED BLOCK for Homer"
+    insertafter: "#homer_backend"
+    block: |
+      backend homer_backend
+          mode http
+          timeout server 600s
+          option  forwardfor
+          option  http-keep-alive
+          server homer ${LOCAL_IP}:8082
+
+- name: Refresh existing Docker configs list
+  ansible.builtin.shell: "docker config ls --format {% raw %}'{{.Name}}'{% endraw %}"
+  register: existing_configs
+  changed_when: false
+
+- name: Create config for HAProxy - haproxy.cfg
+  community.docker.docker_config:
+    name: "{{ PREVIOUS_CONFIG }}-homer"
+    data_src: /opt/sas/deploy/haproxy.cfg
+    state: present
+  when: "PREVIOUS_CONFIG + '-homer' not in existing_configs.stdout_lines"
+
+- name: "Force update proxy_proxy"
+  ansible.builtin.shell: "docker service update --force --config-rm {{ PREVIOUS_CONFIG }} --config-add source={{ PREVIOUS_CONFIG }}-homer,target=/usr/local/etc/haproxy/haproxy.cfg,mode=0440 proxy_proxy"
+  args:
+    executable: /bin/bash
+
+- name: "Add logs menu for Homer to SAS"
+  ansible.builtin.shell: "docker service update --force -d --env-add='HOMER_ENABLED=true' sas_sas"
+  args:
+    executable: /bin/bash
+
+- name: Remove temporary haproxy.cfg file
+  ansible.builtin.file:
+    path: "/opt/sas/deploy/haproxy.cfg"
+    state: absent
+
+#- name: allow traffic in public zone on port 8843/tcp for a Homer access
+#  ansible.builtin.shell:
+#    cmd: "firewall-cmd --zone=public --add-port=8843/tcp --permanent"
+
+#- name: Restart firewalld service
+#  ansible.builtin.systemd_service:
+#    state: restarted
+#    name: firewalld
+
+- name: Restart docker service
+  ansible.builtin.systemd_service:
+    state: restarted
+    name: docker
+
+- name: "Waiting for homer_homerweb Running status"
+  ansible.builtin.shell: /usr/local/bin/dockerServiceStatus homer_homerweb Running
+  when:
+    - KAMAILIO_ENABLED | bool
+
+- name: "Restart Rtpengine"
+  ansible.builtin.systemd:
+    state: restarted
+    name: rtpengine
+  when:
+    - ansible_facts['os_family'] == "Debian"
+    - KAMAILIO_ENABLED | bool
+  ignore_errors: true

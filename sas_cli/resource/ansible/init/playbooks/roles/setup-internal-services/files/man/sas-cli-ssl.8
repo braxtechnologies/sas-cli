@@ -1,0 +1,46 @@
+.nh
+.TH "sas-cli" "1" "FEBRUARY 2024" "SAS" "SAS cli User Manuals"
+
+.SH NAME
+.PP
+sas-cli ssl - certificates helper command
+
+.SH SYNOPSIS
+.PP
+\fBsas-cli\fP ssl
+[\fB--action\fP[=\fIACTION\fP]]
+
+.SH DESCRIPTION
+.PP
+ This command offers functionality to generate self-signed keys, request LetsEncrypt certificates using the HTTP challenge, renew existing certificates, and check the status of the current certificates.
+
+.SH OPTIONS
+.PP
+[\fB--action\fP[=\fIrequest|renew|status|generate\fP]]
+   Generate,request or renew your SAS Let'sEncrypt certificates.
+
+.PP
+\fB--help\fP
+  Print usage statement
+
+.SH EXAMPLES
+.SH Generate self-signed certificates
+.EX
+sas-cli ssl --action=generate
+.EE
+.SH Renew Let's Encrypt Certificates
+.EX
+sas-cli ssl --action=renew
+.EE
+.SH Request Let's Encrypt Certificates
+.EX
+sas-cli ssl --action=request
+.EE
+.SH Current Status of Let's Encrypt Certificates
+.EX
+sas-cli ssl --action=status
+.EE
+
+.SH HISTORY
+.PP
+February 2024, Originally compiled by SAS Team based on source material and internal work.

@@ -1,0 +1,38 @@
+---
+# Docker stack and related services removal
+- name: Remove the VOIP Docker stack
+  ansible.builtin.shell:
+    cmd: "docker stack rm voip"
+  register: stack_removal
+  ignore_errors: true
+
+- name: Wait for stack services to be removed
+  pause:
+    seconds: 10
+  when: stack_removal.rc == 0
+
+- name: Remove Docker configs related to VOIP
+  shell: |
+    docker config ls --format "{{.Name}}" | grep -E "kamailio\.sql-.*" | xargs -I {} docker config rm {} || true
+  register: config_removal
+  changed_when: config_removal.stdout != ""
+  ignore_errors: true
+
+- name: Remove Docker secrets related to VOIP
+  shell: |
+    docker secret ls --format "{{.Name}}" | grep -E "primary-password-.*" | xargs -I {} docker secret rm {} || true
+  register: secret_removal
+  changed_when: secret_removal.stdout != ""
+  ignore_errors: true
+
+- name: Remove VOIP-related Docker images (optional - uncomment if needed)
+  # Uncomment the following tasks if you want to remove Docker images as well
+  # docker_image:
+  #   name: "{{ item }}"
+  #   state: absent
+  # loop:
+  #   - "{{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/postgresql:{{ KAMAILIO_DATABASE_VERSION }}"
+  #   - "{{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/kamailio:{{ KAMAILIO_VERSION }}"
+  # ignore_errors: true
+  debug:
+    msg: "Docker images left intact. Remove manually if needed."

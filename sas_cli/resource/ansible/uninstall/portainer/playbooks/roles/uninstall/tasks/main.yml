@@ -1,0 +1,24 @@
+- name: Remove the Portainer stack
+  ansible.builtin.shell:
+    cmd: "docker stack rm portainer"
+  when: PORTAINER_ENABLED | bool
+  ignore_errors: true
+
+- name: Remove portainer menu from the SAS
+  ansible.builtin.shell: "docker service update --force -d --env-rm='PORTAINER_ENABLED' sas_sas"
+  args:
+    executable: /bin/bash
+  when: PORTAINER_ENABLED | bool
+
+- name: Notify the SAS console that Portainer was removed
+  ansible.builtin.shell: "docker service update --force -d --env-rm='PORTAINER_ENABLED' sas_console"
+  args:
+    executable: /bin/bash
+  when: PORTAINER_ENABLED | bool
+
+- name: Remove Portainer directories
+  file:
+    path: /opt/sas/portainer
+    state: absent
+  when:
+    - PORTAINER_ENABLED | bool

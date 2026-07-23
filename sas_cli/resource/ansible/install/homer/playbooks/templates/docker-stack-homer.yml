@@ -1,0 +1,147 @@
+version: '3.4'
+
+services:
+  heplify-server:
+    image: {{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/heplify:{{ HEPLIFY_VERSION }}
+    command:
+      - './heplify-server'
+    deploy:
+      mode: replicated
+      replicas: 1
+      update_config:
+        parallelism: 1
+        delay: 20s
+        monitor: 30s
+        order: stop-first
+        failure_action: rollback
+      restart_policy:
+        condition: any
+        delay: 30s
+        max_attempts: 6
+        window: 60s
+      placement:
+        constraints: [ node.role == manager ]
+    healthcheck:
+      disable: true
+    ports:
+      - "9060:9060"
+      - "9060:9060/udp"
+    secrets:
+      - root-password-{{ SECRET_VERSION }}
+    environment:
+      - "HEPLIFYSERVER_HEPADDR=0.0.0.0:9060"
+      - "HEPLIFYSERVER_HEPTLSADDR=0.0.0.0:9060"
+      - "HEPLIFYSERVER_HEPTCPADDR="
+      - "HEPLIFYSERVER_DBSHEMA=homer7"
+      - "HEPLIFYSERVER_DBDRIVER=postgres"
+      - "HEPLIFYSERVER_DBADDR=homer-db:5432"
+      - "HEPLIFYSERVER_DBUSER=homer_user"
+      - "HEPLIFYSERVER_DBPASS_FILE=/run/secrets/root-password-{{ SECRET_VERSION }}"
+      - "HEPLIFYSERVER_DBDATATABLE=homer_data"
+      - "HEPLIFYSERVER_DBCONFTABLE=homer_config"
+      - "HEPLIFYSERVER_DBDROPDAYS=3"
+      - "HEPLIFYSERVER_DBDROPONSTART=true"
+      - "HEPLIFYSERVER_DBROTATE=true"
+      - "HEPLIFYSERVER_LOGLVL=info"
+      - "HEPLIFYSERVER_LOGSTD=true"
+      - "HEPLIFYSERVER_PROMADDR=0.0.0.0:9096"
+      - "HEPLIFYSERVER_PROMTARGETIP=127.0.0.1"
+      - "HEPLIFYSERVER_PROMTARGETNAME=local"
+      - "HEPLIFYSERVER_DEDUP=false"
+    networks:
+      homer-net:
+
+  homerweb:
+    image: {{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/homer:{{ HOMER_VERSION }}
+    deploy:
+      mode: replicated
+      replicas: 1
+      update_config:
+        parallelism: 2
+        delay: 5s
+        monitor: 30s
+        order: stop-first
+        failure_action: rollback
+      restart_policy:
+        condition: any
+        delay: 5s
+        max_attempts: 3
+        window: 60s
+      placement:
+        constraints: [ node.role == manager ]
+    healthcheck:
+      disable: true
+    ports:
+      - "8082:80"
+    secrets:
+      - root-password-{{ SECRET_VERSION }}
+      - secure-admin-password-{{ SECRET_VERSION }}
+      - ldap-password-{{ SECRET_VERSION }}
+    environment:
+      DB_HOST: homer-db
+      DB_USER: homer_user
+      DB_PASS_FILE: /run/secrets/root-password-{{ SECRET_VERSION }}
+      PRESET: timescale
+      HOMER_USER: {{ SUPER_ADMIN_NAME }}
+      HTTP_PATH: '/'
+      HOMER_CRED_FILE: /run/secrets/secure-admin-password-{{ SECRET_VERSION }}
+      AUTH_TYPE: ldap
+      LDAP_BASE: DC=Manager,DC=Private
+      LDAP_HOST: {{ LOCAL_IP }}
+      LDAP_BIND_DN: cn=admin,dc=Manager,dc=Private
+      LDAP_BIND_PASS_FILE: /run/secrets/ldap-password-{{ SECRET_VERSION }}
+      LDAP_USER_FILTER: (&(objectClass=inetorgperson)(|(memberOf=cn=SasAdministrator,ou=Services,dc=Manager,dc=Private)(memberOf=cn=SasSupport,ou=Services,dc=Manager,dc=Private))(|(mail=%s)(sn=%s)))
+      LDAP_ADMINGROUP: AdminAccess
+      LDAP_GROUP_FILTER: (&(objectClass=groupOfNames)(member=%s))
+    networks:
+      homer-net:
+
+  homer-db:
+    image: timescale/timescaledb:latest-pg11
+    ports:
+      - 5414:5432
+    configs:
+      - source: homer.sql-{{ SAS_VERSION }}
+        target: /docker-entrypoint-initdb.d/init-user-db.sh
+    deploy:
+      mode: replicated
+      replicas: 1
+      update_config:
+        parallelism: 2
+        delay: 5s
+        monitor: 30s
+        order: stop-first
+        failure_action: rollback
+      restart_policy:
+        condition: any
+        delay: 5s
+        max_attempts: 3
+        window: 60s
+      placement:
+        constraints: [ node.role == manager ]
+    volumes:
+      - type: bind
+        source: /opt/sas/homer/postgres/
+        target: /var/lib/postgresql/data
+    secrets:
+      - root-password-{{ SECRET_VERSION }}
+    environment:
+      POSTGRES_PASSWORD_FILE: /run/secrets/root-password-{{ SECRET_VERSION }}
+      POSTGRES_USER: homer_user
+    networks:
+      homer-net:
+
+configs:
+  homer.sql-{{ SAS_VERSION }}:
+    external: true
+
+secrets:
+  root-password-{{ SECRET_VERSION }}:
+    external: true
+  secure-admin-password-{{ SECRET_VERSION }}:
+    external: true
+  ldap-password-{{ SECRET_VERSION }}:
+    external: true
+
+networks:
+  homer-net:

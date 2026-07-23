@@ -1,0 +1,62 @@
+- name: Install Kamailio and RTPEngine VOIP Stack
+  hosts: local
+  gather_facts: yes  # Required for distribution detection
+  vars_files:
+    - vars/main.yml
+    - vars/rtpengine.yml
+
+  pre_tasks:
+    - name: Display target system information
+      debug:
+        msg:
+          - "Target OS: {{ ansible_distribution }} {{ ansible_distribution_version }}"
+          - "OS Family: {{ ansible_os_family }}"
+          - "Architecture: {{ ansible_architecture }}"
+      tags: [info]
+
+    - name: Validate supported operating system
+      fail:
+        msg: "Unsupported operating system: {{ ansible_distribution }}. Only Debian, Ubuntu, and Linux Mint are supported."
+      when: ansible_distribution not in ['Debian', 'Ubuntu', 'Linux Mint']
+      tags: [validation]
+
+  roles:
+    - name: install
+      tags: [install]
+
+  post_tasks:
+    - name: Verify RTPEngine installation
+      systemd:
+        name: rtpengine
+        state: started
+      check_mode: yes
+      register: rtpengine_status
+      tags: [verification]
+
+    - name: Display RTPEngine service status
+      debug:
+        msg: "RTPEngine service is {{ 'running' if rtpengine_status.status.ActiveState == 'active' else 'not running' }}"
+      tags: [verification]
+
+    - name: Verify Docker VOIP stack deployment
+      shell: "docker stack ls | grep voip"
+      register: voip_stack_status
+      changed_when: false
+      failed_when: false
+      tags: [verification]
+
+    - name: Display VOIP stack status
+      debug:
+        msg: "VOIP stack is {{ 'deployed' if voip_stack_status.rc == 0 else 'not deployed' }}"
+      tags: [verification]
+
+    - name: Installation summary
+      debug:
+        msg:
+          - "=== VOIP Installation Complete ==="
+          - "Kamailio: Deployed via Docker Stack"
+          - "RTPEngine: {{ 'Installed and Running' if rtpengine_status.status.ActiveState == 'active' else 'Installation Issues' }}"
+          - "PostgreSQL: Deployed via Docker Stack"
+          - "Log Location: /var/log/sas/kamailio/kamailio.log"
+          - "Config Location: /etc/sas/rtpengine.conf"
+      tags: [summary]

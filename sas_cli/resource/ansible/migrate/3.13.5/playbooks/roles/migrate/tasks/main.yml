@@ -1,0 +1,1139 @@
+################################# Pre-flight Logs Dirs ############################
+- name: LOGS - Ensure MariaDB log directories exist on host
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: 0777
+    owner: root
+    group: root
+  loop:
+    - /var/log/sas/mysql
+
+- name: LOGS - Ensure Openfire MariaDB log directory exists on host
+  ansible.builtin.file:
+    path: /var/log/sas/openfire-mysql
+    state: directory
+    mode: 0777
+    owner: root
+    group: root
+  when:
+    - OPENFIRE_ENABLED | bool
+
+################################# Pre-flight DB Backup ############################
+- name: BACKUP - Trigger SAS MySQL backup (sas_backup)
+  ansible.builtin.shell: "docker service update --force -d sas_backup"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+
+- name: BACKUP - Wait for SAS MySQL backup completion
+  ansible.builtin.shell: /usr/local/bin/dockerServiceStatus sas_backup
+
+- name: BACKUP - Trigger Openfire MySQL backup (openfire_backup)
+  ansible.builtin.shell: "docker service update --force -d openfire_backup"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+  when:
+    - OPENFIRE_ENABLED | bool
+
+- name: BACKUP - Wait for Openfire MySQL backup completion
+  ansible.builtin.shell: /usr/local/bin/dockerServiceStatus openfire_backup
+  when:
+    - OPENFIRE_ENABLED | bool
+
+################################# SAS Update  #####################################
+- name: SAS - Pull code image for SAS
+  community.docker.docker_image:
+    name: "{{ item }}"
+    source: pull
+    pull:
+      platform: amd64
+  loop:
+    - "{{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/sas-code:{{ SAS_CODE_VERSION }}"
+    - "{{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/sas-server:{{ SAS_SERVER_VERSION }}"
+    - "{{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/storage:{{ SAS_STORAGE_VERSION }}"
+    - "{{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/rabbitmq:release-3.13.5"
+    - "{{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/memcached:{{ MEMCACHED_VERSION }}"
+    - "{{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/lsc:{{ LSC_VERSION }}"
+    - "{{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/ldap:{{ OPENLDAP_VERSION }}"
+    - "{{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/mysql-backup:release-3.13.5"
+    - "mariadb:12.2.2"
+
+- name: SAS - STOP SAS services
+  ansible.builtin.shell: "docker service update {{ item }} --force -d --replicas=0"
+  args:
+    executable: /bin/bash
+  loop:
+    - sas_console
+    - sas_sas
+    - sas_api
+    - sas_mysql
+  ignore_errors: true
+
+- name: SAS - Update a code for the SAS
+  ansible.builtin.shell: "docker service update sas_code --force -d --image={{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/sas-code:{{ SAS_CODE_VERSION }}"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+
+- name: SAS - Update an image for sas_storage
+  ansible.builtin.shell: "docker service update sas_storage --force -d --image={{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/storage:{{ SAS_STORAGE_VERSION }}"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+
+- name: SAS - Update an image for sas_rabbitmq
+  ansible.builtin.shell: "docker service update sas_rabbitmq --force -d --image={{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/rabbitmq:release-3.13.5"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+
+- name: SAS - Update an image for sas_memcached
+  ansible.builtin.shell: "docker service update sas_memcached --force -d --image={{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/memcached:{{ MEMCACHED_VERSION }}"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+
+- name: SAS - Update an image for sas_lsc
+  ansible.builtin.shell: "docker service update sas_lsc --force -d --image={{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/lsc:{{ LSC_VERSION }}"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+
+- name: SAS - Update an image for sas_ldap
+  ansible.builtin.shell: "docker service update sas_ldap --force -d --image={{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/ldap:{{ OPENLDAP_VERSION }}"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+
+- name: SAS - Update an image for sas_api
+  ansible.builtin.shell: "docker service update sas_api --force -d --image={{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/sas-server:{{ SAS_SERVER_VERSION }}"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+
+- name: SAS - Update an image for sas_sas
+  ansible.builtin.shell: "docker service update sas_sas --force -d --image={{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/sas-server:{{ SAS_SERVER_VERSION }}"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+
+- name: SAS - Update an image for sas_console
+  ansible.builtin.shell: "docker service update sas_console --force -d --image={{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/sas-server:{{ SAS_SERVER_VERSION }}"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+
+- name: SAS - Update an image for sas_backup
+  ansible.builtin.shell: "docker service update sas_backup --force -d --image={{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/mysql-backup:release-3.13.5"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+
+- name: SAS - Update sas_mysql image, add /var/log/mysql mount and mariadb-admin healthcheck
+  ansible.builtin.shell: >-
+    docker service update sas_mysql --force -d
+    --image=mariadb:12.2.2
+    --env-add MARIADB_AUTO_UPGRADE=1
+    --mount-add type=bind,source=/var/log/sas/mysql,target=/var/log/mysql
+    --health-cmd 'MYSQL_PWD=$(cat /run/secrets/root-password-{{ SECRET_VERSION }}) mariadb-admin ping -h localhost -u root'
+    --health-interval 30s
+    --health-start-period 30s
+    --health-timeout 7s
+    --health-retries 3
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+
+- name: SAS - Start MariaDB service.
+  ansible.builtin.shell: "docker service update --force --replicas=1 -d sas_mysql"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+
+- name: SAS - Waiting for success status for the SAS MariaDB service
+  ansible.builtin.shell: /usr/local/bin/dockerServiceStatus sas_mysql Running
+
+- name: SAS - Waiting for success code update
+  ansible.builtin.shell: /usr/local/bin/dockerServiceStatus sas_code
+
+- name: SAS - Start SAS services
+  ansible.builtin.shell: "docker service update {{ item }} --force -d --replicas=1"
+  args:
+    executable: /bin/bash
+  loop:
+    - sas_console
+    - sas_sas
+    - sas_api
+  ignore_errors: true
+
+- name: SAS - Waiting for success SAS service
+  ansible.builtin.shell: "/usr/local/bin/dockerServiceStatus {{ item }} Running"
+  loop:
+    - sas_sas
+    - sas_api
+
+- name: GENERAL - update SAS version in the main configuration
+  ansible.builtin.lineinfile:
+    path: "{{ MAIN_CONFIG_FILE }}"
+    state: present
+    regexp: "^sas_version ="
+    line: "sas_version = {{ SAS_VERSION }}"
+
+- name: GENERAL - update SAS Code Version in the main configuration
+  ansible.builtin.lineinfile:
+    path: "{{ MAIN_CONFIG_FILE }}"
+    state: present
+    regexp: "^sas_code_version ="
+    line: "sas_code_version = {{ SAS_CODE_VERSION }}"
+
+- name: GENERAL - update SAS Server version in the main configuration
+  ansible.builtin.lineinfile:
+    path: "{{ MAIN_CONFIG_FILE }}"
+    state: present
+    regexp: "^sas_server_version ="
+    line: "sas_server_version = {{ SAS_SERVER_VERSION }}"
+
+- name: GENERAL - update SAS Storage version in the main configuration
+  ansible.builtin.lineinfile:
+    path: "{{ MAIN_CONFIG_FILE }}"
+    state: present
+    regexp: "^sas_storage_version ="
+    line: "sas_storage_version = {{ SAS_STORAGE_VERSION }}"
+
+- name: GENERAL - update memcached version in the main configuration
+  ansible.builtin.lineinfile:
+    path: "{{ MAIN_CONFIG_FILE }}"
+    state: present
+    regexp: "^memcached_version ="
+    line: "memcached_version = {{ MEMCACHED_VERSION }}"
+
+- name: GENERAL - update OpenLDAP version in the main configuration
+  ansible.builtin.lineinfile:
+    path: "{{ MAIN_CONFIG_FILE }}"
+    state: present
+    regexp: "^openldap_version ="
+    line: "openldap_version = {{ OPENLDAP_VERSION }}"
+
+- name: GENERAL - update LSC version in the main configuration
+  ansible.builtin.lineinfile:
+    path: "{{ MAIN_CONFIG_FILE }}"
+    state: present
+    regexp: "^lsc_version ="
+    line: "lsc_version = {{ LSC_VERSION }}"
+
+- name: GENERAL - Replace hardcoded image tags in init template files
+  ansible.builtin.replace:
+    path: "{{ item.path }}"
+    regexp: "{{ item.regexp }}"
+    replace: "{{ item.replace }}"
+  loop:
+    - { path: "{{ MAIN_FOLDER }}/init/playbooks/roles/docker-stack/templates/docker-stack-sas.yml", regexp: 'rabbitmq\:release-3\.13\.0', replace: 'rabbitmq:release-3.13.5' }
+    - { path: "{{ MAIN_FOLDER }}/init/playbooks/roles/docker-images/tasks/main.yml", regexp: 'rabbitmq\:release-3\.13\.0', replace: 'rabbitmq:release-3.13.5' }
+    - { path: "{{ MAIN_FOLDER }}/init/playbooks/roles/docker-stack/templates/docker-stack-sas.yml", regexp: 'mysql-backup\:release-3\.8\.1', replace: 'mysql-backup:release-3.13.5' }
+    - { path: "{{ MAIN_FOLDER }}/init/playbooks/roles/docker-images/tasks/main.yml", regexp: 'mysql-backup\:release-3\.8\.1', replace: 'mysql-backup:release-3.13.5' }
+
+################################# Docker Updates ##################################
+# Skip docker.sh entirely when the host already runs the desired (or newer)
+# Docker. The vendored install script pins docker-ce/docker-ce-cli/-rootless
+# to DOCKER_VERSION via apt-get install -y, which fails with
+# "Packages were downgraded ... without --allow-downgrades" if any host
+# happens to be ahead of the pin. needToInstall.sh exits 0 when a (re)install
+# is required and 1 when the running version is already >= DOCKER_VERSION.
+
+# A skewed host clock makes apt reject Debian/docker.com Release files as
+# "not valid yet", which fails the docker install. Enable NTP and best-effort
+# step the clock before touching apt.
+- name: DOCKER - Enable NTP time sync
+  ansible.builtin.shell: |
+    set -e
+    timedatectl set-ntp true || true
+    (chronyc -a makestep 2>/dev/null) || (systemctl restart systemd-timesyncd 2>/dev/null) || true
+    timedatectl || true
+  changed_when: false
+  failed_when: false
+
+- name: DOCKER - Copy needToInstall helper script
+  copy:
+    src: "needToInstall.sh"
+    dest: /tmp/needToInstall.sh
+    mode: 0755
+
+- name: DOCKER - Check if Docker update is required
+  ansible.builtin.shell: /tmp/needToInstall.sh "{{ DOCKER_VERSION }}"
+  register: docker_update_check
+  changed_when: false
+  failed_when: false
+
+- name: DOCKER - Copy Install script
+  copy:
+    src: "docker.sh"
+    dest: /tmp/docker.sh
+    mode: 0755
+  when: docker_update_check.rc == 0
+
+- name: DOCKER - Update docker
+  ansible.builtin.shell:
+    cmd: export VERSION="{{ DOCKER_VERSION }}" && export DOWNLOAD_URL=https://download.docker.com && /tmp/docker.sh
+    chdir: /tmp/
+  when: docker_update_check.rc == 0
+  ignore_errors: true
+
+- name: DOCKER - Enable docker service
+  ansible.builtin.systemd_service:
+    name: docker
+    enabled: yes
+    masked: no
+
+- name: DOCKER-COMPOSE - Update docker-compose
+  get_url:
+    url: "https://github.com/docker/compose/releases/download/v{{ COMPOSE_VERSION }}/docker-compose-Linux-x86_64"
+    dest: /usr/local/bin/docker-compose
+    force: true
+    owner: root
+    mode: 0755
+
+- name: GENERAL - update Docker version in the main configuration
+  ansible.builtin.lineinfile:
+    path: "{{ MAIN_CONFIG_FILE }}"
+    state: present
+    regexp: "^docker_version ="
+    line: "docker_version = {{ DOCKER_VERSION }}"
+
+- name: GENERAL - update Docker Compose version in the main configuration
+  ansible.builtin.lineinfile:
+    path: "{{ MAIN_CONFIG_FILE }}"
+    state: present
+    regexp: "^compose_version ="
+    line: "compose_version = {{ COMPOSE_VERSION }}"
+
+- name: GENERAL - update docker.sh file for the sas-cli init task
+  copy:
+    src: "docker.sh"
+    dest: "{{ MAIN_FOLDER }}/init/playbooks/roles/install-docker/files/docker.sh"
+
+################################# Portainer Update ################################
+- name: PORTAINER - Pull new images for the Portainer service
+  community.docker.docker_image:
+    name: "{{ item }}"
+    source: pull
+    pull:
+      platform: amd64
+  loop:
+    - portainer/portainer-ce:{{ PORTAINER_VERSION }}
+    - portainer/agent:{{ PORTAINER_VERSION }}
+  when:
+    - PORTAINER_ENABLED | bool
+
+- name: PORTAINER - Stop Portainer Service
+  ansible.builtin.shell: "docker service update --force --replicas=0 -d portainer_portainer"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+  when:
+    - PORTAINER_ENABLED | bool
+
+- name: PORTAINER - Update an image for the Portainer Agent
+  ansible.builtin.shell: "docker service update portainer_agent --force -d --image=portainer/agent:{{ PORTAINER_VERSION }}"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+  when:
+    - PORTAINER_ENABLED | bool
+
+- name: PORTAINER - Update an image for the Portainer Web Panel
+  ansible.builtin.shell: "docker service update portainer_portainer --force -d --image=portainer/portainer-ce:{{ PORTAINER_VERSION }}"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+  when:
+    - PORTAINER_ENABLED | bool
+
+- name: PORTAINER - Waiting for success Portainer Agent status.
+  ansible.builtin.shell: /usr/local/bin/dockerServiceStatus portainer_agent Running
+  when:
+    - PORTAINER_ENABLED | bool
+
+- name: PORTAINER - Start Portainer Service
+  ansible.builtin.shell: "docker service update --force --replicas=1 -d portainer_portainer"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+  when:
+    - PORTAINER_ENABLED | bool
+
+- name: PORTAINER - Waiting for success Portainer Web status.
+  ansible.builtin.shell: /usr/local/bin/dockerServiceStatus portainer_portainer Running
+  when:
+    - PORTAINER_ENABLED | bool
+
+- name: GENERAL - update Portainer version in main configuration
+  ansible.builtin.lineinfile:
+    path: "{{ MAIN_CONFIG_FILE }}"
+    state: present
+    regexp: "^portainer_version ="
+    line: "portainer_version = {{ PORTAINER_VERSION }}"
+
+# Portainer SPA returns a flood of 404s when the user hits /portainer (no trailing
+# slash) because relative URLs in index.html resolve against / instead of /portainer/.
+# Inject a 301 redirect in the proxy_proxy haproxy.cfg config to bounce
+# /portainer -> /portainer/ before use_backend evaluates. Idempotent: skips when
+# the redirect line is already present.
+- name: PORTAINER - Detect haproxy.cfg config mounted on proxy_proxy
+  ansible.builtin.shell: |
+    docker service inspect proxy_proxy --format '{% raw %}{{ range .Spec.TaskTemplate.ContainerSpec.Configs }}{{ if eq .File.Name "/usr/local/etc/haproxy/haproxy.cfg" }}{{ .ConfigName }}{{ end }}{{ end }}{% endraw %}'
+  args:
+    executable: /bin/bash
+  register: proxy_haproxy_config_old
+  changed_when: false
+  failed_when: false
+  when:
+    - PORTAINER_ENABLED | bool
+
+- name: PORTAINER - Export current haproxy.cfg config to disk
+  ansible.builtin.shell: |
+    set -e
+    docker config inspect "{{ proxy_haproxy_config_old.stdout | trim }}" \
+      --format '{% raw %}{{ printf "%s" .Spec.Data }}{% endraw %}' \
+      > /tmp/haproxy.cfg.portainer-redirect
+  args:
+    executable: /bin/bash
+  register: proxy_haproxy_export
+  changed_when: false
+  when:
+    - PORTAINER_ENABLED | bool
+    - (proxy_haproxy_config_old.stdout | default('') | trim) | length > 0
+
+- name: PORTAINER - Check if /portainer trailing-slash redirect already present
+  ansible.builtin.shell: |
+    grep -F 'http-request redirect code 301 location /portainer/ if { path /portainer }' /tmp/haproxy.cfg.portainer-redirect
+  args:
+    executable: /bin/bash
+  register: proxy_haproxy_has_redirect
+  changed_when: false
+  failed_when: false
+  when:
+    - PORTAINER_ENABLED | bool
+    - (proxy_haproxy_config_old.stdout | default('') | trim) | length > 0
+
+- name: PORTAINER - Inject /portainer trailing-slash redirect into haproxy.cfg
+  ansible.builtin.lineinfile:
+    path: /tmp/haproxy.cfg.portainer-redirect
+    state: present
+    regexp: 'http-request redirect code 301 location /portainer/ if'
+    line: '    http-request redirect code 301 location /portainer/ if { path /portainer }'
+    insertbefore: 'use_backend portainer_backend if'
+  when:
+    - PORTAINER_ENABLED | bool
+    - (proxy_haproxy_config_old.stdout | default('') | trim) | length > 0
+    - proxy_haproxy_has_redirect.rc | default(1) != 0
+
+- name: PORTAINER - Create new haproxy.cfg docker config with redirect
+  ansible.builtin.shell: |
+    if ! docker config inspect "{{ proxy_haproxy_config_old.stdout | trim }}-redirect" >/dev/null 2>&1; then
+      docker config create "{{ proxy_haproxy_config_old.stdout | trim }}-redirect" /tmp/haproxy.cfg.portainer-redirect
+    fi
+  args:
+    executable: /bin/bash
+  when:
+    - PORTAINER_ENABLED | bool
+    - (proxy_haproxy_config_old.stdout | default('') | trim) | length > 0
+    - proxy_haproxy_has_redirect.rc | default(1) != 0
+
+- name: PORTAINER - Swap haproxy.cfg config on proxy_proxy
+  ansible.builtin.shell: >-
+    docker service update proxy_proxy --force -d
+    --config-rm "{{ proxy_haproxy_config_old.stdout | trim }}"
+    --config-add source="{{ proxy_haproxy_config_old.stdout | trim }}-redirect",target=/usr/local/etc/haproxy/haproxy.cfg,mode=0440
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+  when:
+    - PORTAINER_ENABLED | bool
+    - (proxy_haproxy_config_old.stdout | default('') | trim) | length > 0
+    - proxy_haproxy_has_redirect.rc | default(1) != 0
+
+- name: PORTAINER - Waiting for proxy_proxy after haproxy.cfg swap
+  ansible.builtin.shell: /usr/local/bin/dockerServiceStatus proxy_proxy Running
+  when:
+    - PORTAINER_ENABLED | bool
+    - (proxy_haproxy_config_old.stdout | default('') | trim) | length > 0
+    - proxy_haproxy_has_redirect.rc | default(1) != 0
+
+- name: PORTAINER - Clean up temporary haproxy.cfg
+  ansible.builtin.file:
+    path: /tmp/haproxy.cfg.portainer-redirect
+    state: absent
+  when:
+    - PORTAINER_ENABLED | bool
+
+################################# Grafana Stack Update ############################
+- name: GRAFANA - Pull new images for the Grafana stack
+  community.docker.docker_image:
+    name: "{{ item }}"
+    source: pull
+    pull:
+      platform: amd64
+  loop:
+    - gcr.io/cadvisor/cadvisor:v0.51.0
+    - "{{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/haproxy:release-3.13.5"
+    - "{{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/alertmanager:{{ ALERTMANAGER_VERSION }}"
+    - "{{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/node-exporter:{{ NODE_EXPORTER_VERSION }}"
+    - "{{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/prometheus:{{ PROMETHEUS_VERSION }}"
+    - "{{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/grafana:{{ GRAFANA_VERSION }}"
+  when:
+    - GRAFANA_ENABLED | bool
+
+- name: GRAFANA - Update an image for the dockerd-exporter
+  ansible.builtin.shell: "docker service update grafana_dockerd-exporter --force -d --image={{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/haproxy:release-3.13.5"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+  when:
+    - GRAFANA_ENABLED | bool
+
+- name: GRAFANA - Update an image for cAdvisor
+  ansible.builtin.shell: "docker service update grafana_cadvisor --force -d --image=gcr.io/cadvisor/cadvisor:v0.51.0"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+  when:
+    - GRAFANA_ENABLED | bool
+
+- name: GRAFANA - Update an image for Alertmanager
+  ansible.builtin.shell: "docker service update grafana_alertmanager --force -d --image={{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/alertmanager:{{ ALERTMANAGER_VERSION }}"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+  when:
+    - GRAFANA_ENABLED | bool
+
+- name: GRAFANA - Update an image for node-exporter
+  ansible.builtin.shell: "docker service update grafana_node-exporter --force -d --image={{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/node-exporter:{{ NODE_EXPORTER_VERSION }}"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+  when:
+    - GRAFANA_ENABLED | bool
+
+- name: GRAFANA - Update an image for Prometheus
+  ansible.builtin.shell: "docker service update grafana_prometheus --force -d --image={{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/prometheus:{{ PROMETHEUS_VERSION }}"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+  when:
+    - GRAFANA_ENABLED | bool
+
+# Prometheus 2.x deprecated --storage.tsdb.retention in favour of
+# --storage.tsdb.retention.time. Refresh the service args so the new image
+# starts cleanly. --args replaces the full command vector in one shot.
+- name: GRAFANA - Refresh grafana_prometheus args (retention flag rename)
+  ansible.builtin.shell: >-
+    docker service update --force -d
+    --args '--config.file=/etc/prometheus/prometheus.yml --storage.tsdb.path=/prometheus --storage.tsdb.retention.time=24h'
+    grafana_prometheus
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+  when:
+    - GRAFANA_ENABLED | bool
+
+- name: GRAFANA - Update an image for Grafana
+  ansible.builtin.shell: "docker service update grafana_grafana --force -d --image={{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/grafana:{{ GRAFANA_VERSION }}"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+  when:
+    - GRAFANA_ENABLED | bool
+
+- name: GRAFANA - Update an image for Caddy
+  ansible.builtin.shell: "docker service update grafana_caddy --force -d --image={{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/haproxy:release-3.13.5"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+  when:
+    - GRAFANA_ENABLED | bool
+
+- name: GRAFANA - Waiting for success Grafana stack status
+  ansible.builtin.shell: "/usr/local/bin/dockerServiceStatus {{ item }} Running"
+  loop:
+    - grafana_dockerd-exporter
+    - grafana_cadvisor
+    - grafana_alertmanager
+    - grafana_node-exporter
+    - grafana_prometheus
+    - grafana_grafana
+    - grafana_caddy
+  when:
+    - GRAFANA_ENABLED | bool
+
+- name: GENERAL - update Alertmanager version in the main configuration
+  ansible.builtin.lineinfile:
+    path: "{{ MAIN_CONFIG_FILE }}"
+    state: present
+    regexp: "^alertmanager_version ="
+    line: "alertmanager_version = {{ ALERTMANAGER_VERSION }}"
+
+- name: GENERAL - update node-exporter version in the main configuration
+  ansible.builtin.lineinfile:
+    path: "{{ MAIN_CONFIG_FILE }}"
+    state: present
+    regexp: "^node_exporter_version ="
+    line: "node_exporter_version = {{ NODE_EXPORTER_VERSION }}"
+
+- name: GENERAL - update Prometheus version in the main configuration
+  ansible.builtin.lineinfile:
+    path: "{{ MAIN_CONFIG_FILE }}"
+    state: present
+    regexp: "^prometheus_version ="
+    line: "prometheus_version = {{ PROMETHEUS_VERSION }}"
+
+- name: GENERAL - update Grafana version in the main configuration
+  ansible.builtin.lineinfile:
+    path: "{{ MAIN_CONFIG_FILE }}"
+    state: present
+    regexp: "^grafana_version ="
+    line: "grafana_version = {{ GRAFANA_VERSION }}"
+
+################################# HAProxy Update ##################################
+- name: HAPROXY - Pull new image for the edge proxy
+  community.docker.docker_image:
+    name: "{{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/haproxy:{{ PROXY_VERSION }}"
+    source: pull
+    pull:
+      platform: amd64
+
+- name: HAPROXY - Update an image for proxy_proxy
+  ansible.builtin.shell: "docker service update proxy_proxy --force -d --image={{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/haproxy:{{ PROXY_VERSION }}"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+
+- name: HAPROXY - Waiting for success proxy_proxy status
+  ansible.builtin.shell: /usr/local/bin/dockerServiceStatus proxy_proxy Running
+
+- name: GENERAL - update HAProxy version in the main configuration
+  ansible.builtin.lineinfile:
+    path: "{{ MAIN_CONFIG_FILE }}"
+    state: present
+    regexp: "^proxy_version ="
+    line: "proxy_version = {{ PROXY_VERSION }}"
+
+################################# Updater Update ##################################
+- name: UPDATER - Pull new images for the Updater stack
+  community.docker.docker_image:
+    name: "{{ item }}"
+    source: pull
+    pull:
+      platform: amd64
+  loop:
+    - "{{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/updater-ssl:release-3.13.5"
+    - "{{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/updater-logs:release-3.13.5"
+
+- name: UPDATER - Update an image for updater_logs
+  ansible.builtin.shell: "docker service update updater_logs --force -d --image={{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/updater-logs:release-3.13.5"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+
+- name: UPDATER - Update an image for updater_ssl
+  ansible.builtin.shell: "docker service update updater_ssl --force -d --image={{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/updater-ssl:release-3.13.5"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+
+- name: GENERAL - Replace Updater versions in init template files
+  ansible.builtin.replace:
+    path: "{{ item }}"
+    regexp: '(updater-(ssl|logs))\:release-3\.13\.0'
+    replace: '\1:release-3.13.5'
+  loop:
+    - "{{ MAIN_FOLDER }}/init/playbooks/roles/docker-stack/templates/docker-stack-updater.yml"
+    - "{{ MAIN_FOLDER }}/init/playbooks/roles/docker-images/tasks/main.yml"
+
+################################# Openfire Stack Update ##########################
+- name: OPENFIRE - Pull new images for the Openfire stack
+  community.docker.docker_image:
+    name: "{{ item }}"
+    source: pull
+    pull:
+      platform: amd64
+  loop:
+    - "{{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/openfire:{{ OPENFIRE_VERSION }}"
+    - "{{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/mysql-backup:release-3.13.5-copy"
+  when:
+    - OPENFIRE_ENABLED | bool
+
+- name: OPENFIRE - Stop the Openfire and Openfire MariaDB services
+  ansible.builtin.shell: "docker service update --force --replicas=0 -d {{ item }}"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+  loop:
+    - openfire_server
+    - openfire_mysql
+  when:
+    - OPENFIRE_ENABLED | bool
+
+- name: OPENFIRE - Update openfire_mysql image, add /var/log/mysql mount and mariadb-admin healthcheck
+  ansible.builtin.shell: >-
+    docker service update openfire_mysql --force -d
+    --image=mariadb:12.2.2
+    --env-add MARIADB_AUTO_UPGRADE=1
+    --mount-add type=bind,source=/var/log/sas/openfire-mysql,target=/var/log/mysql
+    --health-cmd 'MYSQL_PWD=$(cat /run/secrets/openfire-root-password-{{ SECRET_VERSION }}) mariadb-admin ping -h localhost -u root'
+    --health-interval 30s
+    --health-start-period 30s
+    --health-timeout 7s
+    --health-retries 3
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+  when:
+    - OPENFIRE_ENABLED | bool
+
+- name: OPENFIRE - Start the Openfire MariaDB service
+  ansible.builtin.shell: "docker service update --force --replicas=1 -d openfire_mysql"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+  when:
+    - OPENFIRE_ENABLED | bool
+
+- name: OPENFIRE - Waiting for the Openfire MariaDB Provision.
+  ansible.builtin.shell: /usr/local/bin/dockerServiceStatus openfire_mysql Running
+  when:
+    - OPENFIRE_ENABLED | bool
+
+- name: OPENFIRE - Update an image for openfire_server
+  ansible.builtin.shell: "docker service update openfire_server --force -d --image={{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/openfire:{{ OPENFIRE_VERSION }}"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+  when:
+    - OPENFIRE_ENABLED | bool
+
+- name: OPENFIRE - Update an image for openfire_backup
+  ansible.builtin.shell: "docker service update openfire_backup --force -d --image={{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/mysql-backup:release-3.13.5-copy"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+  when:
+    - OPENFIRE_ENABLED | bool
+
+- name: OPENFIRE - Start the Openfire service
+  ansible.builtin.shell: "docker service update --force --replicas=1 -d openfire_server"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+  when:
+    - OPENFIRE_ENABLED | bool
+
+- name: OPENFIRE - Waiting for the Openfire Provision.
+  ansible.builtin.shell: /usr/local/bin/dockerServiceStatus openfire_server Running
+  when:
+    - OPENFIRE_ENABLED | bool
+
+- name: GENERAL - update Openfire version in the main configuration
+  ansible.builtin.lineinfile:
+    path: "{{ MAIN_CONFIG_FILE }}"
+    state: present
+    regexp: "^openfire_version ="
+    line: "openfire_version = {{ OPENFIRE_VERSION }}"
+  when:
+    - OPENFIRE_ENABLED | bool
+
+- name: GENERAL - Replace Openfire mysql-backup tag in install template files
+  ansible.builtin.replace:
+    path: "{{ item }}"
+    regexp: 'mysql-backup\:release-3\.8\.2-openfire'
+    replace: 'mysql-backup:release-3.13.5-copy'
+  loop:
+    - "{{ MAIN_FOLDER }}/install/openfire/playbooks/templates/docker-stack-openfire.yml"
+    - "{{ MAIN_FOLDER }}/install/openfire/playbooks/roles/install/tasks/main.yml"
+
+################################# MariaDB Templates Update ########################
+- name: GENERAL - Replace MariaDB version in all configuration files
+  ansible.builtin.replace:
+    path: "{{ item }}"
+    regexp: 'mariadb\:10\.5\.(23|25)'
+    replace: 'mariadb:12.2.2'
+  loop:
+    - "{{ MAIN_FOLDER }}/install/openfire/playbooks/templates/docker-stack-openfire.yml"
+    - "{{ MAIN_FOLDER }}/init/playbooks/roles/docker-stack/templates/docker-stack-sas.yml"
+    - "{{ MAIN_FOLDER }}/init/playbooks/roles/docker-images/tasks/main.yml"
+
+################################# Logs Stack Update ###############################
+- name: LOGS - Stop logs_filebeat
+  ansible.builtin.shell: "docker service update --force --replicas=0 -d logs_filebeat"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+
+- name: LOGS - Stop logs_elasticsearch
+  ansible.builtin.shell: "docker service update --force --replicas=0 -d logs_elasticsearch"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+
+- name: LOGS - Wipe Elasticsearch data directory (7.x indices unreadable by 9.x)
+  ansible.builtin.file:
+    path: /var/log/sas/elasticsearch
+    state: absent
+
+- name: LOGS - Recreate Elasticsearch data directory
+  ansible.builtin.file:
+    path: /var/log/sas/elasticsearch
+    state: directory
+    mode: 0777
+    owner: root
+    group: root
+
+- name: LOGS - Pull new images for the Logs stack
+  community.docker.docker_image:
+    name: "{{ item }}"
+    source: pull
+    pull:
+      platform: amd64
+  loop:
+    - docker.elastic.co/elasticsearch/elasticsearch:9.3.2
+    - docker.elastic.co/beats/filebeat:9.3.2
+
+- name: LOGS - Update an image and disable xpack security on logs_elasticsearch
+  ansible.builtin.shell: >-
+    docker service update logs_elasticsearch --force -d
+    --image=docker.elastic.co/elasticsearch/elasticsearch:9.3.2
+    --env-add xpack.security.enabled=false
+    --env-add xpack.security.http.ssl.enabled=false
+    --env-add xpack.security.transport.ssl.enabled=false
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+
+- name: LOGS - Update an image for logs_filebeat
+  ansible.builtin.shell: "docker service update logs_filebeat --force -d --image=docker.elastic.co/beats/filebeat:9.3.2"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+
+- name: LOGS - Start logs_elasticsearch
+  ansible.builtin.shell: "docker service update --force --replicas=1 -d logs_elasticsearch"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+
+- name: LOGS - Waiting for success Elasticsearch status
+  ansible.builtin.shell: /usr/local/bin/dockerServiceStatus logs_elasticsearch Running
+
+- name: GENERAL - Replace Elasticsearch version in all configuration files
+  ansible.builtin.replace:
+    path: "{{ item }}"
+    regexp: 'elasticsearch\:7\.17\.16'
+    replace: 'elasticsearch:9.3.2'
+  loop:
+    - "{{ MAIN_FOLDER }}/init/playbooks/roles/docker-stack/templates/docker-stack-logs.yml"
+    - "{{ MAIN_FOLDER }}/init/playbooks/roles/docker-images/tasks/main.yml"
+
+- name: GENERAL - Replace Filebeat version in all configuration files
+  ansible.builtin.replace:
+    path: "{{ item }}"
+    regexp: 'filebeat\:7\.17\.16'
+    replace: 'filebeat:9.3.2'
+  loop:
+    - "{{ MAIN_FOLDER }}/init/playbooks/roles/docker-stack/templates/docker-stack-logs.yml"
+    - "{{ MAIN_FOLDER }}/init/playbooks/roles/docker-images/tasks/main.yml"
+
+################################# VoIP Stack Update ###############################
+# Replaces the registry-hosted Crunchy-style PostgreSQL (and the custom
+# postgresql-dump backup sidecar) with the upstream postgres:18.3-alpine3.23
+# image plus an in-stack pg_dump backup job. The new image cannot read the old
+# on-disk cluster, and the service definitions differ in image / command / env
+# / mount target / secrets / healthcheck — so this is a clean redeploy.
+#
+# The pre-migration data is NOT preserved. The old cluster directory is moved
+# to /opt/sas/voip/postgresql.legacy.bak as a manual safety net; delete after
+# verifying the new stack is healthy.
+
+- name: VOIP - Pull new images for the VoIP stack
+  community.docker.docker_image:
+    name: "{{ item }}"
+    source: pull
+    pull:
+      platform: amd64
+  loop:
+    - "{{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/kamailio:{{ KAMAILIO_VERSION }}"
+    - "postgres:{{ KAMAILIO_DATABASE_VERSION }}"
+  when:
+    - KAMAILIO_ENABLED | bool
+
+- name: VOIP - Stop voip_kamailio (release DB connections)
+  ansible.builtin.shell: "docker service update --force --replicas=0 -d voip_kamailio"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+  when:
+    - KAMAILIO_ENABLED | bool
+
+- name: VOIP - Stop voip_pg_backup
+  ansible.builtin.shell: "docker service update --force --replicas=0 -d voip_pg_backup"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+  when:
+    - KAMAILIO_ENABLED | bool
+
+- name: VOIP - Stop voip_pg_primary
+  ansible.builtin.shell: "docker service update --force --replicas=0 -d voip_pg_primary"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+  when:
+    - KAMAILIO_ENABLED | bool
+
+- name: VOIP - Wait for voip_pg_primary container to fully stop
+  ansible.builtin.shell: |
+    for _ in $(seq 1 60); do
+      [ -z "$(docker ps --filter label=com.docker.swarm.service.name=voip_pg_primary -q)" ] && exit 0
+      sleep 2
+    done
+    echo "voip_pg_primary did not stop within 120s" >&2
+    exit 1
+  args:
+    executable: /bin/bash
+  when:
+    - KAMAILIO_ENABLED | bool
+
+# Archive the legacy data dir (whatever PG version it holds) so the new image
+# can initdb into an empty /opt/sas/voip/postgresql. Idempotent: if a previous
+# attempt already moved it, do nothing.
+- name: VOIP - Archive legacy PostgreSQL cluster directory
+  ansible.builtin.shell: |
+    set -e
+    if [ -d /opt/sas/voip/postgresql ] && \
+       [ ! -d /opt/sas/voip/postgresql.legacy.bak ]; then
+      mv /opt/sas/voip/postgresql /opt/sas/voip/postgresql.legacy.bak
+    fi
+  args:
+    executable: /bin/bash
+  when:
+    - KAMAILIO_ENABLED | bool
+
+- name: VOIP - Recreate empty PostgreSQL data directory
+  ansible.builtin.file:
+    path: /opt/sas/voip/postgresql
+    state: directory
+    mode: 0777
+    owner: sas
+    group: sas
+  when:
+    - KAMAILIO_ENABLED | bool
+
+- name: VOIP - Ensure /opt/sas/voip/backups/postgresql exists for pg_backup
+  ansible.builtin.file:
+    path: /opt/sas/voip/backups/postgresql
+    state: directory
+    mode: 0777
+    owner: sas
+    group: sas
+  when:
+    - KAMAILIO_ENABLED | bool
+
+- name: VOIP - Ensure /opt/sas/deploy exists for rendered templates
+  ansible.builtin.file:
+    path: /opt/sas/deploy
+    state: directory
+    mode: 0755
+    owner: sas
+    group: sas
+  when:
+    - KAMAILIO_ENABLED | bool
+
+# The new install templates ship with this release; render them on the host so
+# the redeploy picks up the upstream postgres image, the new env/command/mount
+# layout, and the schema-only kamailio.sql.
+- name: VOIP - Render new kamailio.sql from install template
+  ansible.builtin.template:
+    src: "{{ MAIN_FOLDER }}/install/kamailio/playbooks/templates/kamailio.sql"
+    dest: /opt/sas/deploy/kamailio.sql
+    owner: sas
+    group: sas
+    mode: '0644'
+  when:
+    - KAMAILIO_ENABLED | bool
+
+- name: VOIP - Render new docker-stack-voip.yml from install template
+  ansible.builtin.template:
+    src: "{{ MAIN_FOLDER }}/install/kamailio/playbooks/templates/docker-stack-voip.yml"
+    dest: /opt/sas/deploy/docker-stack-voip.yml
+    owner: sas
+    group: sas
+    mode: '0644'
+  when:
+    - KAMAILIO_ENABLED | bool
+
+# Docker configs are immutable. The existing kamailio.sql-{{ SAS_VERSION }}
+# config (if any) carries the old Crunchy-shaped schema (CREATE USER / CREATE
+# DATABASE / pgaudit) which is incompatible with the upstream postgres image.
+# Detach it from the running service first, then remove and recreate from the
+# rendered template.
+- name: VOIP - Detect kamailio.sql docker config mounted on voip_pg_primary
+  ansible.builtin.shell: |
+    docker service inspect voip_pg_primary --format '{% raw %}{{ range .Spec.TaskTemplate.ContainerSpec.Configs }}{{ .ConfigName }} {{ end }}{% endraw %}' 2>/dev/null \
+      | tr ' ' '\n' \
+      | grep '^kamailio\.sql-' \
+      | head -1
+  args:
+    executable: /bin/bash
+  register: voip_kamailio_sql_config_old
+  changed_when: false
+  failed_when: false
+  when:
+    - KAMAILIO_ENABLED | bool
+
+- name: VOIP - Detach old kamailio.sql config from voip_pg_primary (best-effort)
+  ansible.builtin.shell: >-
+    docker service update voip_pg_primary --force -d
+    --config-rm "{{ voip_kamailio_sql_config_old.stdout | trim }}"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+  when:
+    - KAMAILIO_ENABLED | bool
+    - (voip_kamailio_sql_config_old.stdout | default('') | trim) | length > 0
+
+- name: VOIP - Remove old kamailio.sql docker config (best-effort)
+  ansible.builtin.shell: "docker config rm kamailio.sql-{{ SAS_VERSION }}"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+  when:
+    - KAMAILIO_ENABLED | bool
+
+- name: VOIP - Create fresh kamailio.sql-{{ SAS_VERSION }} docker config
+  community.docker.docker_config:
+    name: "kamailio.sql-{{ SAS_VERSION }}"
+    data_src: /opt/sas/deploy/kamailio.sql
+    state: present
+  when:
+    - KAMAILIO_ENABLED | bool
+
+# Redeploy the whole voip stack. docker stack deploy replaces service
+# definitions in place: services with new image / env / command / volumes /
+# secrets / healthcheck pick up the new spec, and --prune removes anything no
+# longer in the file (e.g. legacy root-password / user-password secret refs).
+- name: VOIP - Redeploy voip stack with new template
+  ansible.builtin.shell: >-
+    docker stack deploy
+    --compose-file /opt/sas/deploy/docker-stack-voip.yml
+    --with-registry-auth
+    --resolve-image=changed
+    --prune
+    voip
+  args:
+    executable: /bin/bash
+  when:
+    - KAMAILIO_ENABLED | bool
+
+- name: VOIP - Wait for voip_pg_primary to come up on the new image
+  ansible.builtin.shell: /usr/local/bin/dockerServiceStatus voip_pg_primary Running
+  when:
+    - KAMAILIO_ENABLED | bool
+
+- name: VOIP - Wait for voip_kamailio to come up on the new image
+  ansible.builtin.shell: /usr/local/bin/dockerServiceStatus voip_kamailio Running
+  when:
+    - KAMAILIO_ENABLED | bool
+
+- name: VOIP - Remove temporary rendered deploy files
+  ansible.builtin.file:
+    path: "/opt/sas/deploy/{{ item }}"
+    state: absent
+  loop:
+    - kamailio.sql
+    - docker-stack-voip.yml
+  when:
+    - KAMAILIO_ENABLED | bool
+
+- name: GENERAL - update Kamailio version in the main configuration
+  ansible.builtin.lineinfile:
+    path: "{{ MAIN_CONFIG_FILE }}"
+    state: present
+    regexp: "^kamailio_version ="
+    line: "kamailio_version = {{ KAMAILIO_VERSION }}"
+  when:
+    - KAMAILIO_ENABLED | bool
+
+- name: GENERAL - update Kamailio database version in the main configuration
+  ansible.builtin.lineinfile:
+    path: "{{ MAIN_CONFIG_FILE }}"
+    state: present
+    regexp: "^kamailio_database_version ="
+    line: "kamailio_database_version = {{ KAMAILIO_DATABASE_VERSION }}"
+  when:
+    - KAMAILIO_ENABLED | bool
+
+################################# Homer Stack Update ##############################
+- name: HOMER - Pull new images for the Homer stack
+  community.docker.docker_image:
+    name: "{{ item }}"
+    source: pull
+    pull:
+      platform: amd64
+  loop:
+    - "{{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/heplify:{{ HEPLIFY_VERSION }}"
+    - "{{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/homer:{{ HOMER_VERSION }}"
+  when:
+    - HOMER_ENABLED | bool
+
+- name: HOMER - Update an image for homer_heplify-server
+  ansible.builtin.shell: "docker service update homer_heplify-server --force -d --image={{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/heplify:{{ HEPLIFY_VERSION }}"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+  when:
+    - HOMER_ENABLED | bool
+
+- name: HOMER - Update an image for homer_homerweb
+  ansible.builtin.shell: "docker service update homer_homerweb --force -d --image={{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/homer:{{ HOMER_VERSION }}"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+  when:
+    - HOMER_ENABLED | bool
+
+- name: HOMER - Waiting for success Homer stack status
+  ansible.builtin.shell: "/usr/local/bin/dockerServiceStatus {{ item }} Running"
+  loop:
+    - homer_heplify-server
+    - homer_homerweb
+  when:
+    - HOMER_ENABLED | bool
+
+- name: GENERAL - update Heplify version in the main configuration
+  ansible.builtin.lineinfile:
+    path: "{{ MAIN_CONFIG_FILE }}"
+    state: present
+    regexp: "^heplify_version ="
+    line: "heplify_version = {{ HEPLIFY_VERSION }}"
+  when:
+    - HOMER_ENABLED | bool
+
+- name: GENERAL - update Homer version in the main configuration
+  ansible.builtin.lineinfile:
+    path: "{{ MAIN_CONFIG_FILE }}"
+    state: present
+    regexp: "^homer_version ="
+    line: "homer_version = {{ HOMER_VERSION }}"
+  when:
+    - HOMER_ENABLED | bool
+
+################################# Bridge to ssl/renew #############################
+# Expose vars required by ssl/playbooks/renew.yml as host facts so they survive
+# into the next play (play-level vars and vars_files do not). CERT_FOLDER mirrors
+# what RenewLetsEncryptAction sets in sas_cli/lib/action.py.
+- name: LETSENCRYPT - Expose vars consumed by the imported ssl/renew play
+  ansible.builtin.set_fact:
+    CERT_FOLDER: /opt/sas/ssl/letsencrypt
+    OPENFIRE_ENABLED: "{{ OPENFIRE_ENABLED }}"
+    KAMAILIO_ENABLED: "{{ KAMAILIO_ENABLED }}"

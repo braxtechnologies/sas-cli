@@ -1,0 +1,196 @@
+version: "3.5"
+
+networks:
+  openfire-external:
+    external: true
+    name: host
+
+secrets:
+  openfire-root-password-{{ SECRET_VERSION }}:
+    external: true
+  openfire-user-password-{{ SECRET_VERSION }}:
+    external: true
+  ldap-password-{{ SECRET_VERSION }}:
+    external: true
+  secure-admin-password-{{ SECRET_VERSION }}:
+    external: true
+
+services:
+  mysql:
+    image: mariadb:12.2.2
+    volumes:
+      - type: bind
+        source: /opt/sas/openfire/mysql
+        target: /var/lib/mysql
+      - type: bind
+        source: /var/log/sas/openfire-mysql
+        target: /var/log/mysql
+    secrets:
+      - openfire-root-password-{{ SECRET_VERSION }}
+      - openfire-user-password-{{ SECRET_VERSION }}
+    configs:
+      - source: backup-user.sh-{{ SAS_VERSION }}
+        target: /docker-entrypoint-initdb.d/new-backup-user.sh
+    environment:
+      - MYSQL_ROOT_PASSWORD_FILE=/run/secrets/openfire-root-password-{{ SECRET_VERSION }}
+      - MYSQL_USER=openfire_user_j97t
+      - MYSQL_DATABASE=openfire_5Vv8
+      - MYSQL_PASSWORD_FILE=/run/secrets/openfire-user-password-{{ SECRET_VERSION }}
+    networks:
+      - openfire-external
+    healthcheck:
+      test: [ "CMD-SHELL", "MYSQL_PWD=$$(cat /run/secrets/openfire-root-password-{{ SECRET_VERSION }}) mariadb-admin ping -h localhost -u root" ]
+      interval: 30s
+      start_period: 30s
+      timeout: 7s
+      retries: 3
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: any
+        delay: 5s
+        max_attempts: 3
+        window: 60s
+      update_config:
+        parallelism: 2
+        delay: 10s
+        monitor: 60s
+        order: stop-first
+        failure_action: rollback
+      placement:
+        constraints:
+          - node.role == manager
+
+  server:
+    image: {{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/openfire:{{ OPENFIRE_VERSION }}
+    networks:
+      - openfire-external
+    secrets:
+      - openfire-user-password-{{ SECRET_VERSION }}
+      - ldap-password-{{ SECRET_VERSION }}
+      - secure-admin-password-{{ SECRET_VERSION }}
+    healthcheck:
+      test: 'nc -z -v 127.0.0.1 5223 2>&1 && nc -z -v 127.0.0.1 9091 2>&1 || exit 1'
+      interval: 5s
+      start_period: 5s
+      timeout: 3s
+      retries: 10
+    configs:
+      - source: openfire.env-{{ SAS_VERSION }}
+        target: /securechat/env/openfire.environment
+      - source: openfire-log4j2.xml-{{ SAS_VERSION }}
+        target: /securechat/conf/log4j2.xml
+        uid: '101'
+        gid: '101'
+        mode: 0750
+      - source: openfire.xml-{{ SAS_VERSION }}
+        target: /securechat/conf/openfire.xml
+        uid: '101'
+        gid: '101'
+        mode: 0750
+      - source: openfire-security.xml-{{ SAS_VERSION }}
+        target: /securechat/conf/security.xml
+        uid: '101'
+        gid: '101'
+        mode: 0750
+    volumes:
+      - type: bind
+        source: /var/log/sas/openfire
+        target: /var/log/openfire
+      - type: bind
+        source: /etc/ssl/letsencrypt
+        target: /etc/ssl/letsencrypt
+      - type: bind
+        source: /etc/ssl/selfsigned
+        target: /securechat/certs
+      - type: bind
+        source: /opt/sas/openfire/keystore
+        target: /securechat/keystore/
+      - type: bind
+        source: /opt/sas/openfire/files
+        target: /securechat/httpfileupload
+    environment:
+      - MYSQL_HOST={{ LOCAL_IP }}
+      - MYSQL_USER=openfire_user_j97t
+      - MYSQL_PASSWORD_FILE=/run/secrets/openfire-user-password-{{ SECRET_VERSION }}
+      - LDAP_PASSWORD_FILE=/run/secrets/ldap-password-{{ SECRET_VERSION }}
+      - MYSQL_PORT=3306
+      - MYSQL_DB=openfire_5Vv8
+      - LDAP_ADMINDN=cn=admin,dc=Manager,dc=Private
+      - LDAP_HOST={{ LOCAL_IP }}
+      - LDAP_USERNAMEFIELD=mail
+      - LDAP_PORT=389
+      - LDAP_CLEAN_FILTERS=true
+      - 'LDAP_ADMIN_USER={{ SUPER_ADMIN_NAME_ENCODED }}'
+      - LDAP_SEARCH_FILTER="(\&(objectClass=inetOrgPerson)(memberOf=cn=Chat,ou=Services,dc=Manager,dc=Private))"
+      - LDAP_GROUP_FILTER="(\&(objectClass=groupofnames)(ou=Groups))"
+      - 'LDAP_BASEDN=DC=Manager,DC=Private'
+      - HOSTNAME={{ DOMAIN }}
+      - OPENFIRE_DATA_DIR=/var/lib/openfire
+      - XMMP_DOMAIN={{ DOMAIN }}
+      - KEYSTORE_PASS_FILE=/run/secrets/ldap-password-{{ SECRET_VERSION }}
+      - DOCKER_HOST_IP={{ PUBLIC_IP }}
+      - MYSQL_TIMEZONE=EEST
+      - "ROOTCRTNAME=AddTrust External CA Root"
+      - KEYSTORE_TYPE=jks  #pkcs12
+      - INIT_CERTIFICATES=true
+      #      - DEBUG_MODE=true
+      #      - LDAP_DEBUG=true
+      - FORCE_PROVISION=true
+      - EMAIL_CHAT_PROPERTIES=true
+      - MAIL_IMAP_SERVER={{ LOCAL_IP }}
+      - MAIL_IMAP_PASSWORD_FILE=/run/secrets/secure-admin-password-{{ SECRET_VERSION }}
+      - 'MAIL_IMAP_USER={{ SUPER_ADMIN_NAME }}'
+      - MAIL_SMTP_PASSWORD_FILE=/run/secrets/secure-admin-password-{{ SECRET_VERSION }}
+      - 'MAIL_SMTP_USER={{ SUPER_ADMIN_NAME }}'
+      - MAIL_IMAP_PORT=143
+      - MAIL_SMTP_SERVER={{ LOCAL_IP }}
+      - MAIL_SMTP_PORT=25
+    deploy:
+      replicas: 1
+      mode: replicated
+      placement:
+        constraints:
+          - node.role == manager
+
+  backup:
+    image: {{ REGISTRY_DOMAIN }}/{{ REGISTRY_PROJECT }}/mysql-backup:release-3.13.5-copy
+    environment:
+      - DB_NAME=openfire_5Vv8
+      - BACKUP_RETENTION_PERIOD=7
+    volumes:
+      - type: bind
+        source: /opt/sas/openfire/mysql/
+        target: /source
+      - type: bind
+        source: /opt/sas/openfire/backups/mysql
+        target: /backups
+    deploy:
+      mode: replicated
+      replicas: 1
+      restart_policy:
+        condition: none
+      update_config:
+        parallelism: 2
+        delay: 5s
+        monitor: 30s
+        order: start-first
+        failure_action: continue
+      placement:
+        constraints:
+          - node.role == manager
+    networks:
+      - openfire-external
+
+configs:
+  openfire.env-{{ SAS_VERSION }}:
+    external: true
+  openfire-security.xml-{{ SAS_VERSION }}:
+    external: true
+  openfire.xml-{{ SAS_VERSION }}:
+    external: true
+  openfire-log4j2.xml-{{ SAS_VERSION }}:
+    external: true
+  backup-user.sh-{{ SAS_VERSION }}:
+    external: true
+

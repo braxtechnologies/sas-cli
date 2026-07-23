@@ -1,0 +1,361 @@
+# French translation for sas-cli.
+# Copyright (C) 2026 Brax Technologies
+# Brax Technologies <support@braxtech.net>, 2026.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: sas-cli 0.1.8\n"
+"POT-Creation-Date: 2026-04-24 12:46+0300\n"
+"PO-Revision-Date: 2026-04-24 12:46+0300\n"
+"Last-Translator: Brax Technologies <support@braxtech.net>\n"
+"Language-Team: French <fr@li.org>\n"
+"Language: fr\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Generated-By: pygettext.py 1.5\n"
+
+
+#: sas_cli/lib/ansible_cli.py:31
+msgid "Directory does not exist"
+msgstr "Le répertoire n'existe pas"
+
+#: sas_cli/lib/ansible_cli.py:33
+msgid "Permission denied"
+msgstr "Permission refusée"
+
+#: sas_cli/lib/ansible_cli.py:35
+msgid "An error occurred: {error}"
+msgstr "Une erreur s'est produite : {error}"
+
+#: sas_cli/lib/ansible_cli.py:40
+msgid "This task has been failed. Please review the highlighted errors."
+msgstr "Cette tâche a échoué. Veuillez examiner les erreurs signalées."
+
+#: sas_cli/lib/ansible_cli.py:45
+msgid "Playbook: {playbook}. Status: {status}"
+msgstr "Playbook : {playbook}. Statut : {status}"
+
+#: sas_cli/main.py:121
+msgid "The new version of the SAS update v. {sas_cli_version} is available for your system. Please run the 'migrate' command to apply it."
+msgstr "La nouvelle version de la mise à jour SAS v. {sas_cli_version} est disponible pour votre système. Veuillez exécuter la commande 'migrate' pour l'appliquer."
+
+#: sas_cli/main.py:158
+msgid "Certificate is valid"
+msgstr "Le certificat est valide"
+
+#: sas_cli/main.py:267
+msgid "Seems like you've already deployed SAS on this instance."
+msgstr "Il semble que vous ayez déjà déployé SAS sur cette instance."
+
+#: sas_cli/main.py:271
+msgid "The version, you want to install is {config}."
+msgstr "La version que vous souhaitez installer est {config}."
+
+#: sas_cli/main.py:276
+msgid "Do you want to upgrade SAS services on your instance?"
+msgstr "Voulez-vous mettre à niveau les services SAS sur votre instance ?"
+
+#: sas_cli/main.py:283
+msgid "Please be careful, redeploy process will erase data from your previous installation. We suggest you to make backup file with your sas-cli before redeployment."
+msgstr "Soyez prudent, le processus de redéploiement effacera les données de votre installation précédente. Nous vous suggérons de créer un fichier de sauvegarde avec votre sas-cli avant le redéploiement."
+
+#: sas_cli/main.py:286
+msgid "Do you want to redeploy an instance?"
+msgstr "Voulez-vous redéployer une instance ?"
+
+#: sas_cli/main.py:292
+msgid "The 'Flush SAS' task has been completed successfully"
+msgstr "La tâche 'Flush SAS' a été exécutée avec succès"
+
+#: sas_cli/main.py:296
+msgid "The 'Flush SAS' task has been failed. Please review the highlighted deployment issues. If you can't resolve them, please contact us."
+msgstr "La tâche 'Flush SAS' a échoué. Veuillez examiner les problèmes de déploiement signalés. Si vous ne pouvez pas les résoudre, veuillez nous contacter."
+
+#: sas_cli/main.py:305
+msgid "Can't validate domain name '{sas_domain_name}'. Please provide a valid domain name."
+msgstr "Impossible de valider le nom de domaine '{sas_domain_name}'. Veuillez fournir un nom de domaine valide."
+
+#: sas_cli/main.py:320
+msgid "SAS Admin username is wrong. Please provide valid email-based account."
+msgstr "Le nom d'utilisateur administrateur SAS est incorrect. Veuillez fournir un compte basé sur une adresse e-mail valide."
+
+#: sas_cli/main.py:336 sas_cli/main.py:1089
+msgid ""
+"SAS Admin password has wrong structure. Please provide a valid password.\n"
+" Password rules:\n"
+"   - Has minimum 8 characters in length.\n"
+"   - At least one uppercase English letter.\n"
+"   - At least one lowercase English letter.\n"
+"   - At least one digit.\n"
+"   - At least one special character: #?!@$&*-\n"
+msgstr ""
+"Le mot de passe administrateur SAS a une structure incorrecte. Veuillez fournir un mot de passe valide.\n"
+" Règles du mot de passe :\n"
+"   - Minimum 8 caractères.\n"
+"   - Au moins une lettre majuscule.\n"
+"   - Au moins une lettre minuscule.\n"
+"   - Au moins un chiffre.\n"
+"   - Au moins un caractère spécial : #?!@$&*-\n"
+
+#: sas_cli/main.py:361
+msgid "SAS Registry Subscription key is wrong. Please provide valid Base64 username:password key"
+msgstr "La clé d'abonnement au registre SAS est incorrecte. Veuillez fournir une clé Base64 nom_utilisateur:mot_de_passe valide."
+
+#: sas_cli/main.py:370
+msgid "Can't resolve {sas_domain_name} - timeout. Local IP will be used for provision."
+msgstr "Impossible de résoudre {sas_domain_name} - délai d'attente dépassé. L'IP locale sera utilisée pour le provisionnement."
+
+#: sas_cli/main.py:392
+msgid "Are you sure you want to continue?"
+msgstr "Êtes-vous sûr de vouloir continuer ?"
+
+#: sas_cli/main.py:449
+msgid "You are almost ready to go. We need to reboot your server now. After reboot please go to 'https://{sas_domain_name}/' and continue setup your SAS instance with your Device, Applications and OS."
+msgstr "Vous êtes presque prêt. Nous devons redémarrer votre serveur maintenant. Après le redémarrage, rendez-vous sur 'https://{sas_domain_name}/' et continuez la configuration de votre instance SAS avec vos appareils, applications et système d'exploitation."
+
+#: sas_cli/main.py:456
+msgid "Are you sure you want to reboot your system in 1 min?"
+msgstr "Êtes-vous sûr de vouloir redémarrer votre système dans 1 minute ?"
+
+#: sas_cli/main.py:462
+msgid "Please review the highlighted deployment issues. If you can't resolve them, please contact us."
+msgstr "Veuillez examiner les problèmes de déploiement signalés. Si vous ne pouvez pas les résoudre, veuillez nous contacter."
+
+#: sas_cli/main.py:523
+msgid "The 'Cleanup' task has been completed successfully"
+msgstr "La tâche 'Nettoyage' a été exécutée avec succès"
+
+#: sas_cli/main.py:526
+msgid "The 'Cleanup' task has been failed. Please review the highlighted deployment issues. If you can't resolve them, please contact us."
+msgstr "La tâche 'Nettoyage' a échoué. Veuillez examiner les problèmes de déploiement signalés. Si vous ne pouvez pas les résoudre, veuillez nous contacter."
+
+#: sas_cli/main.py:537
+msgid "Please be careful, flush process will erase data from your previous installation. We suggest you to make backup file with your sas-cli before redeployment"
+msgstr "Soyez prudent, le processus de vidage effacera les données de votre installation précédente. Nous vous suggérons de créer un fichier de sauvegarde avec votre sas-cli avant le redéploiement."
+
+#: sas_cli/main.py:541
+msgid "Do you want to continue?"
+msgstr "Voulez-vous continuer ?"
+
+#: sas_cli/main.py:549
+msgid "The 'Flush' task has been completed successfully"
+msgstr "La tâche 'Vidage' a été exécutée avec succès"
+
+#: sas_cli/main.py:552
+msgid "The 'Flush' task has been failed. Please review the highlighted deployment issues. If you can't resolve them, please contact us."
+msgstr "La tâche 'Vidage' a échoué. Veuillez examiner les problèmes de déploiement signalés. Si vous ne pouvez pas les résoudre, veuillez nous contacter."
+
+#: sas_cli/main.py:562 sas_cli/main.py:1140
+msgid "The PATH to the folder where the backup file will be stored."
+msgstr "Le CHEMIN vers le dossier où le fichier de sauvegarde sera stocké."
+
+#: sas_cli/main.py:578 sas_cli/main.py:610
+msgid "There is no '{service}' docker service in your system"
+msgstr "Il n'y a pas de service docker '{service}' dans votre système."
+
+#: sas_cli/main.py:633 sas_cli/main.py:660 sas_cli/main.py:717
+#: sas_cli/main.py:759 sas_cli/main.py:856 sas_cli/main.py:908
+#: sas_cli/main.py:961 sas_cli/main.py:987 sas_cli/main.py:1007
+msgid "Seems like you already have {service} installed. Do you want to reinstall it?"
+msgstr "Il semble que {service} soit déjà installé. Voulez-vous le réinstaller ?"
+
+#: sas_cli/main.py:652
+msgid "The Wazuh Agent installation process has been completed successfully."
+msgstr "Le processus d'installation de l'agent Wazuh s'est terminé avec succès."
+
+#: sas_cli/main.py:709
+msgid "The Openfire Server installation process has been completed successfully."
+msgstr "Le processus d'installation du serveur Openfire s'est terminé avec succès."
+
+#: sas_cli/main.py:751
+msgid "The Kamailio Server installation process has been completed successfully."
+msgstr "Le processus d'installation du serveur Kamailio s'est terminé avec succès."
+
+#: sas_cli/main.py:768 sas_cli/main.py:917
+msgid "Problem with getting current configuration for your SAS proxy. Please check that proxy_proxy service exists and has mounted configuration file."
+msgstr "Problème lors de la récupération de la configuration actuelle de votre proxy SAS. Veuillez vérifier que le service proxy_proxy existe et qu'un fichier de configuration est monté."
+
+#: sas_cli/main.py:806 sas_cli/main.py:826
+msgid "Waiting for the provisioning of the settings to be completed..."
+msgstr "En attente de la fin du provisionnement des paramètres..."
+
+#: sas_cli/main.py:838
+msgid "Problem with Portainer post-installation task. Please check you Portainer Ldap configuration."
+msgstr "Problème avec la tâche post-installation de Portainer. Veuillez vérifier votre configuration LDAP Portainer."
+
+#: sas_cli/main.py:848
+msgid "The Portainer UI installation process has been completed successfully."
+msgstr "Le processus d'installation de l'interface Portainer s'est terminé avec succès."
+
+#: sas_cli/main.py:900
+msgid "The Grafana UI installation process has been completed successfully."
+msgstr "Le processus d'installation de l'interface Grafana s'est terminé avec succès."
+
+#: sas_cli/main.py:953
+msgid "The Homer UI installation process has been completed successfully."
+msgstr "Le processus d'installation de l'interface Homer s'est terminé avec succès."
+
+#: sas_cli/main.py:979
+msgid "The Zabbix Agent installation process has been completed successfully."
+msgstr "Le processus d'installation de l'agent Zabbix s'est terminé avec succès."
+
+#: sas_cli/main.py:999
+msgid "The DNS Crypt installation process has been completed successfully."
+msgstr "Le processus d'installation de DNS Crypt s'est terminé avec succès."
+
+#: sas_cli/main.py:1019
+msgid "The NTP Server installation process has been completed successfully."
+msgstr "Le processus d'installation du serveur NTP s'est terminé avec succès."
+
+#: sas_cli/main.py:1031
+msgid "Generate,request or renew your SAS Let'sEncrypt certificates."
+msgstr "Générez, demandez ou renouvelez vos certificats Let's Encrypt SAS."
+
+#: sas_cli/main.py:1069 sas_cli/main.py:1389
+msgid "Success"
+msgstr "Succès"
+
+#: sas_cli/main.py:1071
+msgid "Error"
+msgstr "Erreur"
+
+#: sas_cli/main.py:1076
+msgid "Your SAS Admin User Name"
+msgstr "Votre nom d'utilisateur administrateur SAS"
+
+#: sas_cli/main.py:1123
+msgid "The password for user '{name}' has been changed successfully"
+msgstr "Le mot de passe de l'utilisateur '{name}' a été modifié avec succès."
+
+#: sas_cli/main.py:1126
+msgid "The 'password change' task has been failed. Please review the highlighted deployment issues. If you can't resolve them, please contact us."
+msgstr "La tâche de 'changement de mot de passe' a échoué. Veuillez examiner les problèmes de déploiement signalés. Si vous ne pouvez pas les résoudre, veuillez nous contacter."
+
+#: sas_cli/main.py:1151
+msgid "Wrong PATH. Please provide a valid PATH to the folder for creating a backup."
+msgstr "CHEMIN incorrect. Veuillez fournir un CHEMIN valide vers le dossier pour créer une sauvegarde."
+
+#: sas_cli/main.py:1155
+msgid "Wrong PATH. Provided PATH is a file. Please provide a valid PATH to the folder for creating a backup."
+msgstr "CHEMIN incorrect. Le CHEMIN fourni est un fichier. Veuillez fournir un CHEMIN valide vers le dossier pour créer une sauvegarde."
+
+#: sas_cli/main.py:1159
+msgid "The PATH doesn't exist. Please provide a valid PATH to the folder for creating a backup."
+msgstr "Le CHEMIN n'existe pas. Veuillez fournir un CHEMIN valide vers le dossier pour créer une sauvegarde."
+
+#: sas_cli/main.py:1163
+msgid "Creating SAS backup file in directory '{path}'"
+msgstr "Création du fichier de sauvegarde SAS dans le répertoire '{path}'"
+
+#: sas_cli/main.py:1167
+msgid "sas_backup_{version}_{c_date}_{random}.tar.gz"
+msgstr "sas_backup_{version}_{c_date}_{random}.tar.gz"
+
+#: sas_cli/main.py:1243
+msgid "The backup file had been created successfully. Please copy '{backup_name}' to the new host and restore it with 'sas-cli restore' function"
+msgstr "Le fichier de sauvegarde a été créé avec succès. Veuillez copier '{backup_name}' sur le nouvel hôte et le restaurer avec la fonction 'sas-cli restore'."
+
+#: sas_cli/main.py:1249
+msgid "The 'backup' task has been failed. Please review the highlighted issues. If you can't resolve them, please contact us."
+msgstr "La tâche de 'sauvegarde' a échoué. Veuillez examiner les problèmes signalés. Si vous ne pouvez pas les résoudre, veuillez nous contacter."
+
+#: sas_cli/main.py:1259
+msgid "The PATH to your backup file."
+msgstr "Le CHEMIN vers votre fichier de sauvegarde."
+
+#: sas_cli/main.py:1275
+msgid "File undefined. Please provide a valid PATH to back up the file."
+msgstr "Fichier non défini. Veuillez fournir un CHEMIN valide pour sauvegarder le fichier."
+
+#: sas_cli/main.py:1279
+msgid "The provided file is a directory. Please provide a valid PATH to backup the file."
+msgstr "Le fichier fourni est un répertoire. Veuillez fournir un CHEMIN valide pour sauvegarder le fichier."
+
+#: sas_cli/main.py:1283
+msgid "The file doesn't exist. Please provide a valid PATH to back up the file."
+msgstr "Le fichier n'existe pas. Veuillez fournir un CHEMIN valide pour sauvegarder le fichier."
+
+#: sas_cli/main.py:1286
+msgid "Restoring SAS from the backup file '{file}'"
+msgstr "Restauration de SAS depuis le fichier de sauvegarde '{file}'"
+
+#: sas_cli/main.py:1290
+msgid "Seems like you don't have any installed version of SAS on your server. Please install it first with 'sas-cli init' command"
+msgstr "Il semble qu'aucune version de SAS ne soit installée sur votre serveur. Veuillez d'abord l'installer avec la commande 'sas-cli init'."
+
+#: sas_cli/main.py:1301
+msgid "Can't create a  temporary folder for the sas restore process. Please check that folder '/opt/sas/tmp' exists and can be writable"
+msgstr "Impossible de créer un dossier temporaire pour le processus de restauration SAS. Veuillez vérifier que le dossier '/opt/sas/tmp' existe et est accessible en écriture."
+
+#: sas_cli/main.py:1307
+msgid "The provided file is not a tar.gz archive. Please provide a valid PATH to back up the file."
+msgstr "Le fichier fourni n'est pas une archive tar.gz. Veuillez fournir un CHEMIN valide vers le fichier de sauvegarde."
+
+#: sas_cli/main.py:1315
+msgid "Can't extract an archive to '{folder}' directory. Please check that folder '{folder}' exists and it's writable"
+msgstr "Impossible d'extraire l'archive dans le répertoire '{folder}'. Veuillez vérifier que le dossier '{folder}' existe et est accessible en écriture."
+
+#: sas_cli/main.py:1326
+msgid "Wrong backup file structure. One of required files doesn't exists: sas-cli.conf, sas/mysql/backup.sql.tar.gz or sas/storage/data.tar.gz. Please provide a valid backup file"
+msgstr "Structure du fichier de sauvegarde incorrecte. L'un des fichiers requis n'existe pas : sas-cli.conf, sas/mysql/backup.sql.tar.gz ou sas/storage/data.tar.gz. Veuillez fournir un fichier de sauvegarde valide."
+
+#: sas_cli/main.py:1391
+msgid "Failed"
+msgstr "Échoué"
+
+#: sas_cli/main.py:1399
+msgid "The PATH to the folder with an update. It should `contain 'roles' and 'vars' folders, and an 'update.yml' file."
+msgstr "Le CHEMIN vers le dossier contenant une mise à jour. Il doit contenir les dossiers 'roles' et 'vars', ainsi qu'un fichier 'update.yml'."
+
+#: sas_cli/main.py:1415
+msgid "Wrong PATH. Please provide a valid PATH to the folder with an update."
+msgstr "CHEMIN incorrect. Veuillez fournir un CHEMIN valide vers le dossier contenant une mise à jour."
+
+#: sas_cli/main.py:1419
+msgid "The provided PATH is a file. Please provide a valid PATH to the folder with an update."
+msgstr "Le CHEMIN fourni est un fichier. Veuillez fournir un CHEMIN valide vers le dossier contenant une mise à jour."
+
+#: sas_cli/main.py:1423
+msgid "The provided PATH doesn't exist. Please provide a valid PATH to the folder with an update."
+msgstr "Le CHEMIN fourni n'existe pas. Veuillez fournir un CHEMIN valide vers le dossier contenant une mise à jour."
+
+#: sas_cli/main.py:1432
+msgid "The provided PATH doesn't have correct migration files. Please provide a valid PATH to the folder with an update."
+msgstr "Le CHEMIN fourni ne contient pas les fichiers de migration corrects. Veuillez fournir un CHEMIN valide vers le dossier contenant une mise à jour."
+
+#: sas_cli/main.py:1452
+msgid "Can't read configuration file for the new migration"
+msgstr "Impossible de lire le fichier de configuration pour la nouvelle migration."
+
+#: sas_cli/main.py:1454
+msgid "Can't move migration files to {folder}/migrate/"
+msgstr "Impossible de déplacer les fichiers de migration vers {folder}/migrate/"
+
+#: sas_cli/main.py:1468
+msgid "You have the latest version of SAS on your server."
+msgstr "Vous disposez de la dernière version de SAS sur votre serveur."
+
+#: sas_cli/main.py:1506
+msgid "Your SAS instance was successfully updated to version {migration}"
+msgstr "Votre instance SAS a été mise à jour avec succès vers la version {migration}."
+
+#: sas_cli/main.py:1515
+msgid "The {migration} version update failed. Please review the highlighted deployment issues. If you can't resolve them, please contact us."
+msgstr "La mise à jour vers la version {migration} a échoué. Veuillez examiner les problèmes de déploiement signalés. Si vous ne pouvez pas les résoudre, veuillez nous contacter."
+
+#: sas_cli/main.py:1539
+msgid "Do you want to uninstall continue?"
+msgstr "Voulez-vous continuer la désinstallation ?"
+
+#: sas_cli/main.py:1543
+msgid "The service is not installed"
+msgstr "Le service n'est pas installé."
+
+#: sas_cli/main.py:1568
+msgid "Service name '{service}' is invalid"
+msgstr "Le nom du service '{service}' est invalide."
+
+#: sas_cli/main.py:1578
+msgid "Service has been uninstalled successfully."
+msgstr "Le service a été désinstallé avec succès."

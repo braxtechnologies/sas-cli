@@ -1,0 +1,36 @@
+.nh
+.TH "sas-cli" "1" "FEBRUARY 2024" "SAS" "SAS cli User Manuals"
+
+.SH NAME
+.PP
+sas-cli restore - Restore the SAS instance from the backup file.
+
+.SH SYNOPSIS
+.PP
+\fBsas-cli\fP restore
+[\fB--file\fP[=\fIFILE\fP]]
+
+.SH DESCRIPTION
+.PP
+Restore from the backup file feature allows the simple restoration of your SAS backup in only a few steps. With user-friendly prompts and an intuitive interface, this functionality ensures a hassle-free process, getting your system up
+ and running swiftly after any unexpected events or data mishaps.
+
+.SH OPTIONS
+.PP
+\fB--file\fP \fIFILE\fP
+   The PATH to your backup file..
+   Required. Default: none
+
+.PP
+\fB--help\fP
+  Print usage statement
+
+.SH EXAMPLES
+.SH Restore from the backup file
+.EX
+sas-cli restore --file=/tmp/sas-backup-v-3.11.2.tar.gz
+
+.EE
+.SH HISTORY
+.PP
+February 2024, Originally compiled by SAS Team based on source material and internal work.

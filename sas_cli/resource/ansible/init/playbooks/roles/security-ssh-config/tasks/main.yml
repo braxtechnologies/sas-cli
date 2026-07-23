@@ -1,0 +1,122 @@
+- name: Ensure SSH MaxSessions is limited.
+  ansible.builtin.lineinfile:
+    path: /etc/ssh/sshd_config
+    state: present
+    regexp: '#MaxSessions 10'
+    line: 'MaxSessions 10'
+    validate: /usr/sbin/sshd -T -f %s
+
+- name: Ensure SSH MaxStartups is configured.
+  ansible.builtin.lineinfile:
+    path: /etc/ssh/sshd_config
+    state: present
+    regexp: '#MaxStartups 10:30:100'
+    line: 'MaxStartups 10:30:100'
+    validate: /usr/sbin/sshd -T -f %s
+
+- name: Ensure SSH AllowTcpForwarding is disabled.
+  ansible.builtin.lineinfile:
+    path: /etc/ssh/sshd_config
+    state: present
+    regexp: '^#AllowTcpForwarding yes'
+    line: 'AllowTcpForwarding yes'
+    validate: /usr/sbin/sshd -T -f %s
+
+- name: Ensure SSH warning banner is configured.
+  ansible.builtin.lineinfile:
+    path: /etc/ssh/sshd_config
+    state: present
+    regexp: '^#Banner'
+    line: 'Banner /etc/issue.net'
+    validate: /usr/sbin/sshd -T -f %s
+
+- name: Ensure SSH PermitUserEnvironment is disabled.
+  ansible.builtin.lineinfile:
+    path: /etc/ssh/sshd_config
+    state: present
+    regexp: '#PermitUserEnvironment no'
+    line: 'PermitUserEnvironment no'
+    validate: /usr/sbin/sshd -T -f %s
+
+- name: Ensure SSH PermitEmptyPasswords is disabled.
+  ansible.builtin.lineinfile:
+    path: /etc/ssh/sshd_config
+    state: present
+    regexp: '#PermitEmptyPasswords no'
+    line: 'PermitEmptyPasswords no'
+    validate: /usr/sbin/sshd -T -f %s
+
+- name: Ensure SSH HostbasedAuthentication is disabled.
+  ansible.builtin.lineinfile:
+    path: /etc/ssh/sshd_config
+    state: present
+    regexp: '^#HostbasedAuthentication no'
+    line: 'HostbasedAuthentication no'
+    validate: /usr/sbin/sshd -T -f %s
+
+- name: Ensure SSH IgnoreRhosts is enabled.
+  ansible.builtin.lineinfile:
+    path: /etc/ssh/sshd_config
+    state: present
+    regexp: '#IgnoreRhosts yes'
+    line: 'IgnoreRhosts yes'
+    validate: /usr/sbin/sshd -T -f %s
+
+- name: Ensure SSH MaxAuthTries is set to 4 or less.
+  ansible.builtin.lineinfile:
+    path: /etc/ssh/sshd_config
+    state: present
+    regexp: '#MaxAuthTries 6'
+    line: 'MaxAuthTries 4'
+    validate: /usr/sbin/sshd -T -f %s
+
+- name: Ensure SSH X11 forwarding is disabled.
+  ansible.builtin.lineinfile:
+    path: /etc/ssh/sshd_config
+    state: present
+    regexp: '^X11Forwarding'
+    line: 'X11Forwarding no'
+    validate: /usr/sbin/sshd -T -f %s
+
+- name: Ensure SSH Idle Timeout Interval is configured. Set ClientAliveCountMax 3
+  ansible.builtin.lineinfile:
+    path: /etc/ssh/sshd_config
+    state: present
+    regexp: '#ClientAliveCountMax 3'
+    line: 'ClientAliveCountMax 3'
+    validate: /usr/sbin/sshd -T -f %s
+
+- name: Ensure SSH Idle Timeout Interval is configured. Set ClientAliveInterval 300
+  ansible.builtin.lineinfile:
+    path: /etc/ssh/sshd_config
+    state: present
+    regexp: '^#ClientAliveInterval'
+    line: 'ClientAliveInterval 300'
+    validate: /usr/sbin/sshd -T -f %s
+
+- name: Ensure SSH LoginGraceTime is set to one minute or less.
+  ansible.builtin.lineinfile:
+    path: /etc/ssh/sshd_config
+    state: present
+    regexp: '^#LoginGraceTime'
+    line: 'LoginGraceTime 120'
+    validate: /usr/sbin/sshd -T -f %s
+
+- name: Ensure only strong Key Exchange algorithms are used.
+  ansible.builtin.lineinfile:
+    path: /etc/ssh/sshd_config
+    state: present
+    line: 'KexAlgorithms curve25519-sha256,curve25519-sha256@libssh.org,ecdh-sha2-nistp256,ecdh-sha2-nistp384,ecdh-sha2-nistp521,diffie-hellman-group-exchange-sha256,diffie-hellman-group16-sha512,diffie-hellman-group18-sha512,diffie-hellman-group14-sha256'
+    validate: /usr/sbin/sshd -T -f %s
+
+- name: Ensure only strong MAC algorithms are used.
+  ansible.builtin.lineinfile:
+    path: /etc/ssh/sshd_config
+    state: present
+    line: 'MACs umac-64-etm@openssh.com,umac-128-etm@openssh.com,hmac-sha2-256-etm@openssh.com,hmac-sha2-512-etm@openssh.com,hmac-sha1-etm@openssh.com,umac-64@openssh.com,umac-128@openssh.com,hmac-sha2-256,hmac-sha2-512,hmac-sha1'
+    validate: /usr/sbin/sshd -T -f %s
+
+- name: Restart sshd
+  ansible.builtin.service:
+    name: "{{ SSH_SERVICE_NAME }}"
+    state: restarted

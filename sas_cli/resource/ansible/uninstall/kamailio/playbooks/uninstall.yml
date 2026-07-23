@@ -1,0 +1,55 @@
+---
+- name: Uninstall Kamailio and RTPEngine VOIP Stack
+  hosts: local
+  gather_facts: yes  # Required for distribution detection
+  vars_files:
+    - vars/main.yml
+    - vars/rtpengine.yml
+
+  pre_tasks:
+    - name: Display uninstall target information
+      debug:
+        msg:
+          - "Uninstall Target OS: {{ ansible_distribution }} {{ ansible_distribution_version }}"
+          - "OS Family: {{ ansible_os_family }}"
+          - "KAMAILIO_ENABLED: {{ KAMAILIO_ENABLED | default('not set') }}"
+      tags: [info]
+
+  roles:
+    - name: uninstall
+      tags: [uninstall]
+
+  post_tasks:
+    - name: Final cleanup verification
+      block:
+        - name: Check for any remaining VOIP processes
+          shell: "ps aux | grep -E '(kamailio|rtpengine)' | grep -v grep"
+          register: remaining_processes
+          changed_when: false
+          failed_when: false
+
+        - name: Check for any remaining VOIP Docker containers
+          shell: "docker ps -a | awk 'NR>1 {print $NF}' | grep -E '(voip|kamailio|rtpengine)'"
+          register: remaining_containers
+          changed_when: false
+          failed_when: false
+
+        - name: Display final status
+          debug:
+            msg:
+              - "=== Final Uninstall Status ==="
+              - "Remaining processes: {{ 'None' if remaining_processes.stdout == '' else remaining_processes.stdout_lines | join(', ') }}"
+              - "Remaining containers: {{ 'None' if remaining_containers.stdout == '' else remaining_containers.stdout_lines | join(', ') }}"
+              - "Uninstall completed successfully!"
+      tags: [verification]
+
+    - name: Cleanup recommendations
+      debug:
+        msg:
+          - "=== Post-Uninstall Recommendations ==="
+          - "1. Review /opt/sas/ for any remaining files"
+          - "2. Check Docker images: docker images | grep -E '(kamailio|postgres)'"
+          - "3. Verify no orphaned volumes: docker volume ls"
+          - "4. If PPA was used, consider removing it manually"
+          - "5. Reboot system if planning fresh installation"
+      tags: [recommendations]

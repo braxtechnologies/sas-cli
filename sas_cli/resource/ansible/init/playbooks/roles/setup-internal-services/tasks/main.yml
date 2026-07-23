@@ -1,0 +1,33 @@
+- name: Create /usr/local/man/man8/ if it does not exist
+  ansible.builtin.file:
+    path: /usr/local/man/man8/
+    state: directory
+    mode: '0755'
+
+- name: Copy SAS Cli man files to proper directory
+  copy:
+    src: "man/"
+    dest: /usr/local/man/man8/
+    mode: 0755
+
+- name: Remove previous .gz files
+  ansible.builtin.shell:
+    cmd: "rm -rf sas-cli*.gz"
+    chdir: /usr/local/man/man8/
+
+- name: gzip SAS cli manual files
+  ansible.builtin.shell:
+    cmd: "gzip {{ item }}"
+    chdir: /usr/local/man/man8/
+  loop:
+    - sas-cli.8
+    - sas-cli-backup.8
+    - sas-cli-cleanup.8
+    - sas-cli-install.8
+    - sas-cli-password.8
+    - sas-cli-restore.8
+    - sas-cli-ssl.8
+    - sas-cli-status.8
+
+
+

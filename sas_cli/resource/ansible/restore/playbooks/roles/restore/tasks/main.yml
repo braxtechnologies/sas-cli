@@ -1,0 +1,718 @@
+############################### Pre-flight checks ###############################
+- name: PREFLIGHT - Verify backup folder exists
+  ansible.builtin.stat:
+    path: "{{ BACKUP_FOLDER }}"
+  register: backup_folder_stat
+  failed_when: not backup_folder_stat.stat.exists or not backup_folder_stat.stat.isdir
+
+- name: PREFLIGHT - Verify required backup archives are present
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  register: backup_file_stat
+  failed_when: not backup_file_stat.stat.exists
+  loop:
+    - "{{ BACKUP_FOLDER }}/logs/elasticsearch-logs.tar.gz"
+    - "{{ BACKUP_FOLDER }}/sas/mysql/data.tar.gz"
+    - "{{ BACKUP_FOLDER }}/sas/gpg/data.tar.gz"
+#################################################################################
+
+- name: GENERAL - Set permissions to the temporary backup folder.
+  ansible.builtin.shell: "chmod -R 777 {{ BACKUP_FOLDER }}"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+################################## SAS Logs #############################
+- name: SAS - Stop ElasticSearch service.
+  ansible.builtin.shell: "docker service update --force --replicas=0 -d logs_elasticsearch"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+
+- name: SAS - Remove previous ElasticSearch logs.
+  ansible.builtin.shell: "rm -rf /var/log/sas/elasticsearch"
+  args:
+    executable: /bin/bash
+
+- name: SAS - Create ElasticSearch logs folder.
+  file:
+    path: /var/log/sas/elasticsearch
+    state: directory
+    mode: 0777
+    owner: root
+    group: root
+
+- name: SAS - Extract ElasticSearch logs to the SAS logs folder.
+  ansible.builtin.unarchive:
+    src: "{{ BACKUP_FOLDER }}/logs/elasticsearch-logs.tar.gz"
+    dest: /var/log/sas/elasticsearch/
+
+############################### SAS - stop ##############################
+- name: SAS - Restore ElasticSearch service.
+  ansible.builtin.shell: "docker service update --force --replicas=1 -d logs_elasticsearch"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+
+- name: SAS - Stop SAS Admin service.
+  ansible.builtin.shell: "docker service update --force --replicas=0 -d sas_sas"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+
+- name: SAS - Stop SAS API service.
+  ansible.builtin.shell: "docker service update --force --replicas=0 -d sas_api"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+
+- name: SAS - Stop SAS Storage service.
+  ansible.builtin.shell: "docker service update --force --replicas=0 -d sas_storage"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+
+- name: SAS - Stop SAS Console service.
+  ansible.builtin.shell: "docker service update --force --replicas=0 -d sas_console"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+
+- name: SAS - Stop SAS Mysql service.
+  ansible.builtin.shell: "docker service update --force --replicas=0 -d sas_mysql"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+
+- name: SAS - Stop SAS OpenLdap service.
+  ansible.builtin.shell: "docker service update --force --replicas=0 -d sas_lsc"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+
+- name: SAS - Stop SAS OpenLdap service.
+  ansible.builtin.shell: "docker service update --force --replicas=0 -d sas_ldap"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+
+############################## SAS - storage ############################
+- name: SAS - Remove storage folder.
+  file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /opt/sas/sas/storage/
+
+- name: SAS - Create SAS storage folder.
+  file:
+    path: /opt/sas/sas/storage
+    state: directory
+    mode: 0777
+    owner: root
+    group: root
+
+- name: SAS - Extract SAS Storage files.
+  ansible.builtin.unarchive:
+    src: "{{ BACKUP_FOLDER }}/sas/storage/data.tar.gz"
+    dest: /opt/sas/sas/storage/
+
+- name: SAS - Restore SAS Storage service.
+  ansible.builtin.shell: "docker service update --force --replicas=1 -d sas_storage"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+############################### SAS - Mysql #############################
+- name: SAS - Remove Mysql folder.
+  file:
+    path: /opt/sas/sas/mysql
+    state: absent
+
+- name: SAS - Create Mysql folder.
+  file:
+    path: "{{ item }}"
+    state: directory
+    mode: 0777
+    owner: root
+    group: root
+  loop:
+    - /opt/sas/sas/mysql
+    - "{{ BACKUP_FOLDER }}/sas/mysql/tmp"
+
+- name: SAS - Extract backup to the tmp folder.
+  ansible.builtin.unarchive:
+    src: "{{ BACKUP_FOLDER }}/sas/mysql/backup.sql.tar.gz"
+    dest: "{{ BACKUP_FOLDER }}/sas/mysql/tmp"
+
+- name: SAS - Mount Backup Folder to the MySQL database service and start service.
+  ansible.builtin.shell: "docker service update --mount-add type=bind,source={{ BACKUP_FOLDER }}/sas/mysql/tmp/,target=/docker-entrypoint-initdb.d --replicas=1 sas_mysql"
+  args:
+    executable: /bin/bash
+
+- name: SAS - Sleep for 60 seconds Mysql restore
+  ansible.builtin.wait_for:
+    timeout: 60
+
+- name: SAS - Remove temporary backup folder /docker-entrypoint-initdb.d for MySQL database service.
+  ansible.builtin.shell: "docker service update --mount-rm /docker-entrypoint-initdb.d sas_mysql"
+  args:
+    executable: /bin/bash
+
+- name: SAS - Remove Mysql tmp folder.
+  file:
+    path: "{{ BACKUP_FOLDER }}/sas/mysql/tmp"
+    state: absent
+############################### SAS - LDAP ##############################
+- name: SAS - Remove previous Openldap folder.
+  file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /opt/sas/sas/keys/ldap
+    - /opt/sas/sas/keys/config
+
+- name: SAS - Create Openldap folders.
+  file:
+    path: "{{ item }}"
+    state: directory
+    mode: 0777
+    owner: root
+    group: root
+  loop:
+    - /opt/sas/sas/keys/ldap
+    - /opt/sas/sas/keys/config
+
+- name: SAS - Start new OpenLdap service.
+  ansible.builtin.shell: "docker service update --force --replicas=1 -d sas_ldap"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+
+- name: SAS - Waiting for success OpenLdap status.
+  ansible.builtin.shell: /usr/local/bin/dockerServiceStatus sas_ldap Running
+
+- name: SAS - Copy pgp_keys.ldif to /opt/sas/sas/keys/backups/ folder.
+  ansible.builtin.copy:
+    src: "{{ BACKUP_FOLDER }}/sas/ldap/pgp_keys.ldif"
+    dest: "/opt/sas/sas/keys/backups/pgp_keys.ldif"
+  ignore_errors: true
+
+- name: SAS - Remove master gpg folder.
+  file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /opt/sas/sas/keys/gpg/
+
+- name: SAS - Create SAS master gpg folder.
+  file:
+    path: /opt/sas/sas/keys/gpg
+    state: directory
+    mode: 0777
+    owner: root
+    group: root
+
+- name: SAS - Extract GPG folder to the SAS.
+  ansible.builtin.unarchive:
+    src: "{{ BACKUP_FOLDER }}/sas/gpg/data.tar.gz"
+    dest: /opt/sas/sas/keys/gpg/
+
+- name: SAS - Waiting for success sas_ldap status.
+  ansible.builtin.shell: /usr/local/bin/dockerServiceStatus sas_ldap Running
+
+- name: SAS - Process PGP keys backup
+  ansible.builtin.shell: "docker exec sas_ldap.1.$(docker service ps -f 'name=sas_ldap.1' sas_ldap -q --no-trunc | head -n1) /bin/bash -c 'cd /data/backup && slapadd -l pgp_keys.ldif'"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+
+- name: SAS - Restore SAS OpenLdap service.
+  ansible.builtin.shell: "docker service update --force --replicas=1 -d sas_lsc"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+############################### SAS - start #############################
+- name: SAS - Restore SAS Console service.
+  ansible.builtin.shell: "docker service update --force --replicas=1 -d sas_console"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+
+- name: SAS - Restore SAS API service.
+  ansible.builtin.shell: "docker service update --force --replicas=1 -d sas_api"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+
+- name: SAS - Restore SAS Admin service.
+  ansible.builtin.shell: "docker service update --force --replicas=1 -d sas_sas"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+
+- name: SAS - Waiting for success sas_sas status.
+  ansible.builtin.shell: /usr/local/bin/dockerServiceStatus sas_sas Running
+
+- name: SAS - Replace Internal IP in SAS Settings
+  ansible.builtin.shell: "docker exec sas_sas.1.$(docker service ps -f 'name=sas_sas.1' sas_sas -q --no-trunc | head -n1) /bin/bash -c 'export SAS_DB_PREFIX={{ SAS_DB_PREFIX }} && export SAS_DB_PASS=$(cat $SAS_DB_PASS_FILE) && /var/www/shell selfService replaceInternalIp --newIp={{ LOCAL_IP }}'"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+  ################################ Openfire ###############################
+- name: OPENFIRE - Stop server service.
+  ansible.builtin.shell: "docker service update --force --replicas=0 --secret-rm openfire-user-password-{{ SECRET_VERSION }} -d openfire_server"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+  when:
+    - OPENFIRE_ENABLED | bool
+
+- name: OPENFIRE - Stop Database service.
+  ansible.builtin.shell: "docker service update --force --replicas=0 --secret-rm openfire-user-password-{{ SECRET_VERSION }}  --secret-rm openfire-root-password-{{ SECRET_VERSION }} -d openfire_mysql"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+  when:
+    - OPENFIRE_ENABLED | bool
+    -
+- name: OPENFIRE - Stop Backup service.
+  ansible.builtin.shell: "docker service update --force --replicas=0 -d openfire_backup"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+  when:
+    - OPENFIRE_ENABLED | bool
+
+- name: OPENFIRE - Remove previous Mysql | Files folder.
+  file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /opt/sas/openfire/files
+    - /opt/sas/openfire/mysql
+  when:
+    - OPENFIRE_ENABLED | bool
+
+- name: OPENFIRE - Create Mysql | Files folder.
+  file:
+    path: "{{ item }}"
+    state: directory
+    mode: 0777
+    owner: root
+    group: root
+  loop:
+    - /opt/sas/openfire/files
+    - /opt/sas/openfire/mysql
+    - "{{ BACKUP_FOLDER }}/openfire/secrets"
+  when:
+    - OPENFIRE_ENABLED | bool
+
+- name: OPENFIRE - Extract user uploaded files to the Openfire folder
+  ansible.builtin.unarchive:
+    src: "{{ BACKUP_FOLDER }}/openfire/files/data.tar.gz"
+    dest: /opt/sas/openfire/files
+  ignore_errors: true
+  when:
+    - OPENFIRE_ENABLED | bool
+
+- name: OPENFIRE - Extract Mysql backup to the Openfire folder.
+  ansible.builtin.unarchive:
+    src: "{{ BACKUP_FOLDER }}/openfire/mysql/backup.sql.tar.gz"
+    dest: /opt/sas/openfire/mysql
+  when:
+    - OPENFIRE_ENABLED | bool
+
+- name: OPENFIRE - Move database from dest folder to proper Mysql folder.
+  ansible.builtin.shell: "cd /opt/sas/openfire/mysql && mv dest/* . && rm -rf dest"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+  when:
+    - OPENFIRE_ENABLED | bool
+
+- name: OPENFIRE - Remove previous Openfire Mysql Secrets
+  community.docker.docker_secret:
+    name: "{{ item }}"
+    state: absent
+    force: true
+  loop:
+    - "openfire-root-password-{{ SECRET_VERSION }}"
+    - "openfire-user-password-{{ SECRET_VERSION }}"
+  when:
+    - OPENFIRE_ENABLED | bool
+
+- name: OPENFIRE - Copy secret templates to tmp folder
+  ansible.builtin.template:
+    src: "{{ item }}"
+    dest: "{{ BACKUP_FOLDER }}/openfire/{{ item }}"
+    owner: sas
+    group: sas
+    mode: '0644'
+  loop:
+    - secrets/rootPassword
+    - secrets/userPassword
+  when:
+    - OPENFIRE_ENABLED | bool
+
+- name: OPENFIRE - Create Mysql Root User Secret for the Openfire
+  community.docker.docker_secret:
+    name: "openfire-root-password-{{ SECRET_VERSION }}"
+    data_src: "{{ BACKUP_FOLDER }}/openfire/secrets/rootPassword"
+    state: present
+  ignore_errors: true
+  when:
+    - OPENFIRE_ENABLED | bool
+
+- name: OPENFIRE - Create Mysql User Secret for the Openfire
+  community.docker.docker_secret:
+    name: "openfire-user-password-{{ SECRET_VERSION }}"
+    data_src: "{{ BACKUP_FOLDER }}/openfire/secrets/userPassword"
+    state: present
+  ignore_errors: true
+  when:
+    - OPENFIRE_ENABLED | bool
+
+- name: OPENFIRE - Remove temporary templates
+  ansible.builtin.file:
+    path: "{{ BACKUP_FOLDER }}/openfire/{{ item }}"
+    state: absent
+  loop:
+    - secrets/rootPassword
+    - secrets/userPassword
+    - secrets
+  when:
+    - OPENFIRE_ENABLED | bool
+
+- name: OPENFIRE - Update Mysql Database service with new Secrets, ENV's and database backup folder.
+  ansible.builtin.shell: "docker service update --force --secret-add source=openfire-user-password-{{ SECRET_VERSION }},target=openfire-user-password-{{ SECRET_VERSION }} --secret-add source=openfire-root-password-{{ SECRET_VERSION }},target=openfire-root-password-{{ SECRET_VERSION }} --env-add MYSQL_DB={{ OPENFIRE_DATABASE_NAME }} --env-add MYSQL_USER={{ OPENFIRE_USER_NAME }} -d openfire_mysql"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+  when:
+    - OPENFIRE_ENABLED | bool
+
+- name: OPENFIRE - Update server service with new Secrets, ENV's and database backup.
+  ansible.builtin.shell: "docker service update --force --env-add FORCE_PROVISION=true --secret-add source=openfire-user-password-{{ SECRET_VERSION }},target=openfire-user-password-{{ SECRET_VERSION }} --env-add MYSQL_DB={{ OPENFIRE_DATABASE_NAME }} --env-add MYSQL_USER={{ OPENFIRE_USER_NAME }} -d openfire_server"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+  when:
+    - OPENFIRE_ENABLED | bool
+
+- name: OPENFIRE - Update backup service.
+  ansible.builtin.shell: "docker service update --force --env-add DB_NAME={{ OPENFIRE_DATABASE_NAME }} -d openfire_backup"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+  when:
+    - OPENFIRE_ENABLED | bool
+
+- name: OPENFIRE - Restore Mysql service.
+  ansible.builtin.shell: "docker service update --force --replicas=1 -d openfire_mysql"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+  when:
+    - OPENFIRE_ENABLED | bool
+
+- name: OPENFIRE - Waiting for success Openfire MySQL status.
+  ansible.builtin.shell: /usr/local/bin/dockerServiceStatus openfire_mysql Running
+  when:
+    - OPENFIRE_ENABLED | bool
+
+- name: OPENFIRE - Restore Server service.
+  ansible.builtin.shell: "docker service update --force --replicas=1 -d openfire_server"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+  when:
+    - OPENFIRE_ENABLED | bool
+
+- name: OPENFIRE - Restore Backup service.
+  ansible.builtin.shell: "docker service update --force -d --replicas=1 openfire_backup"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+  when:
+    - OPENFIRE_ENABLED | bool
+
+- name: OPENFIRE - Waiting for an Openfire provision
+  ansible.builtin.wait_for:
+    timeout: 60
+  when:
+    - OPENFIRE_ENABLED | bool
+
+- name: Removing FORCE_PROVISION option for openfire_server service
+  ansible.builtin.shell: docker service update --force -d --env-add FORCE_PROVISION=false openfire_server
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+  when:
+    - OPENFIRE_ENABLED | bool
+################################## Voip #################################
+- name: VOIP - Stop Kamailio service.
+  ansible.builtin.shell: "docker service update --force --replicas=0 -d voip_kamailio"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+  when:
+    - KAMAILIO_ENABLED | bool
+
+- name: VOIP - Stop PostgreSQL backup service.
+  ansible.builtin.shell: "docker service update --force --replicas=0 -d voip_pg_backup"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+  when:
+    - KAMAILIO_ENABLED | bool
+
+- name: VOIP - Stop PostgreSQL service.
+  ansible.builtin.shell: "docker service update --force --replicas=0 -d voip_pg_primary"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+  when:
+    - KAMAILIO_ENABLED | bool
+
+- name: VOIP - Wait for voip_pg_primary container to fully stop
+  ansible.builtin.shell: |
+    for _ in $(seq 1 60); do
+      [ -z "$(docker ps --filter label=com.docker.swarm.service.name=voip_pg_primary -q)" ] && exit 0
+      sleep 2
+    done
+    echo "voip_pg_primary did not stop within 120s" >&2
+    exit 1
+  args:
+    executable: /bin/bash
+  when:
+    - KAMAILIO_ENABLED | bool
+
+- name: VOIP - Remove previous PostgreSQL folder.
+  ansible.builtin.shell: "rm -rf /opt/sas/voip/postgresql"
+  args:
+    executable: /bin/bash
+  when:
+    - KAMAILIO_ENABLED | bool
+
+- name: VOIP - Recreate empty PostgreSQL data folder.
+  file:
+    path: /opt/sas/voip/postgresql
+    state: directory
+    mode: 0777
+    owner: sas
+    group: sas
+  when:
+    - KAMAILIO_ENABLED | bool
+
+- name: VOIP - Start Kamailio PostgreSQL (initdb runs kamailio.sql).
+  ansible.builtin.shell: "docker service update --force --replicas=1 -d voip_pg_primary"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+  when:
+    - KAMAILIO_ENABLED | bool
+
+- name: VOIP - Waiting for success Kamailio PostgreSQL status.
+  ansible.builtin.shell: /usr/local/bin/dockerServiceStatus voip_pg_primary Running
+  when:
+    - KAMAILIO_ENABLED | bool
+
+- name: VOIP - Resolve running pg_primary container ID
+  ansible.builtin.shell: docker ps --filter label=com.docker.swarm.service.name=voip_pg_primary -q | head -1
+  args:
+    executable: /bin/bash
+  register: voip_pg_primary_container
+  changed_when: false
+  when:
+    - KAMAILIO_ENABLED | bool
+
+- name: VOIP - Wait for PostgreSQL to accept connections
+  ansible.builtin.shell: |
+    docker exec {{ voip_pg_primary_container.stdout }} \
+      sh -c 'for _ in $(seq 1 60); do pg_isready -U primaryuser -d kamailio && exit 0; sleep 2; done; exit 1'
+  args:
+    executable: /bin/bash
+  when:
+    - KAMAILIO_ENABLED | bool
+    - voip_pg_primary_container.stdout | length > 0
+
+- name: VOIP - Restore Kamailio PostgreSQL backup (custom-format dump).
+  ansible.builtin.shell: |
+    set -euo pipefail
+    docker exec -i {{ voip_pg_primary_container.stdout }} sh -c '
+      export PGPASSWORD=$(cat /run/secrets/primary-password)
+      pg_restore --clean --if-exists --no-owner \
+        --username=primaryuser \
+        --dbname=kamailio
+    ' < "{{ BACKUP_FOLDER }}/voip/kamailio.dump"
+  args:
+    executable: /bin/bash
+  register: restore_startup
+  ignore_errors: true
+  when:
+    - KAMAILIO_ENABLED | bool
+    - voip_pg_primary_container.stdout | length > 0
+
+- name: VOIP - Debug Restore Process.
+  ansible.builtin.debug:
+    var: restore_startup.stdout
+    verbosity: 2
+  when:
+    - KAMAILIO_ENABLED | bool
+
+- name: VOIP - Restart Kamailio service.
+  ansible.builtin.shell: "docker service update --force --replicas=1 -d voip_kamailio"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+  when:
+    - KAMAILIO_ENABLED | bool
+
+- name: VOIP - Restart PostgreSQL backup service.
+  ansible.builtin.shell: "docker service update --force --replicas=1 -d voip_pg_backup"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+  when:
+    - KAMAILIO_ENABLED | bool
+################################# Init Admins ###########################
+- name: SAS - Restart SAS Console service.
+  ansible.builtin.shell: "docker service update --force --replicas=1 -d sas_console"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+
+- name: SAS - Sleep for 30 seconds for sas_console restore
+  ansible.builtin.wait_for:
+    timeout: 30
+
+- name: SAS - Process Admin Accounts
+  ansible.builtin.shell: "docker exec sas_sas.1.$(docker service ps -f 'name=sas_sas.1' sas_sas -q --no-trunc | head -n1) /bin/bash -c 'export SAS_DB_PREFIX={{ SAS_DB_PREFIX }} && export SAS_DB_PASS=$(cat $SAS_DB_PASS_FILE) && export PORTAINER_PASSWORD=$(cat $PORTAINER_PASSWORD_FILE) && /var/www/shell run command --action=initExternalAdmins'"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+
+- name: SAS - Restart SAS OpenLdap service.
+  ansible.builtin.shell: "docker service update --force --replicas=1 -d sas_lsc"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+
+- name: SAS - Finalize Processing admin accounts
+  ansible.builtin.wait_for:
+    timeout: 30
+################################# Wazuh #################################
+- name: WAZUH - Check that Wazuh backup exists
+  stat: "path={{ BACKUP_FOLDER }}/wazuh/data.tar.gz"
+  register: wazuh_backup
+  when:
+    - WAZUH_ENABLED | bool
+
+- name: WAZUH - Stop wazuh-agent
+  ansible.builtin.systemd_service:
+    name: wazuh-agent
+    state: stopped
+  when:
+    - WAZUH_ENABLED | bool
+    - wazuh_backup.stat.exists
+
+- name: WAZUH - Create Temporary folder.
+  file:
+    path: "{{ BACKUP_FOLDER }}/wazuh/tmp"
+    state: directory
+    mode: 0777
+    owner: root
+    group: root
+  when:
+    - WAZUH_ENABLED | bool
+    - wazuh_backup.stat.exists
+
+- name: WAZUH - Extract configuration to the '/var/ossec/' folder.
+  ansible.builtin.unarchive:
+    src: "{{ BACKUP_FOLDER }}/wazuh/data.tar.gz"
+    dest: "{{ BACKUP_FOLDER }}/wazuh/tmp"
+  when:
+    - WAZUH_ENABLED | bool
+    - wazuh_backup.stat.exists
+
+- name: WAZUH - Copy authd.pass and ossec.conf to /var/ossec/etc/ folder.
+  ansible.builtin.copy:
+    src: "{{ BACKUP_FOLDER }}/wazuh/tmp/etc/{{ item }}"
+    dest: "/var/ossec/etc/{{ item }}"
+  loop:
+    - authd.pass
+    - ossec.conf
+  when:
+    - WAZUH_ENABLED | bool
+    - wazuh_backup.stat.exists
+
+- name: WAZUH - Remove temporary folder.
+  file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - "{{ BACKUP_FOLDER }}/wazuh/tmp"
+  when:
+    - WAZUH_ENABLED | bool
+    - wazuh_backup.stat.exists
+
+- name: WAZUH - Get the Wazuh Server name from the previous config.
+  ansible.builtin.shell:
+    cmd: 'grep -oPm1 "(?<=<address>)[^<]+" ossec.conf'
+    chdir: /var/ossec/etc/
+    executable: /bin/bash
+  register: wazuh_server_name
+  when:
+    - WAZUH_ENABLED | bool
+    - wazuh_backup.stat.exists
+
+- name: WAZUH - Debug WAZUH_MANAGER.
+  ansible.builtin.debug:
+    var: wazuh_server_name.stdout
+    verbosity: 2
+  when:
+    - WAZUH_ENABLED | bool
+    - wazuh_backup.stat.exists
+
+- name: WAZUH - Enable and start wazuh-agent with access password (daemon_reload)
+  ansible.builtin.systemd_service:
+    name: wazuh-agent
+    state: started
+    enabled: true
+    daemon_reload: true
+  when:
+    - WAZUH_ENABLED | bool
+    - wazuh_backup.stat.exists
+  environment:
+    WAZUH_MANAGER: "{{ wazuh_server_name.stdout }} "
+    WAZUH_AGENT_GROUP: instance
+    WAZUH_AGENT_NAME: "{{ DOMAIN }}"
+
+################################ Zabbix #################################
+- name: ZABBIX - Stop zabbix-agent2 service
+  ansible.builtin.systemd_service:
+    state: stopped
+    name: zabbix-agent2
+  when:
+    - ZABBIX_ENABLED | bool
+
+- name: ZABBIX - Copy zabbix_agent2.conf file to /etc/zabbix/ folder.
+  ansible.builtin.copy:
+    src: "{{ BACKUP_FOLDER }}/zabbix/zabbix_agent2.conf"
+    dest: /etc/zabbix/zabbix_agent2.conf
+  when:
+    - ZABBIX_ENABLED | bool
+  ignore_errors: true
+
+- name: ZABBIX - Start zabbix-agent2 service
+  ansible.builtin.systemd_service:
+    state: started
+    name: zabbix-agent2
+  when:
+    - ZABBIX_ENABLED | bool
+################################ CleanUP ################################
+- name: GENERAL - Remove temporary files.
+  file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - "{{ BACKUP_FOLDER }}"

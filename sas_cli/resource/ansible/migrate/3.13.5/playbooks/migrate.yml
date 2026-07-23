@@ -1,0 +1,14 @@
+---
+- name: SAS release 3.13.5
+  hosts: local
+  vars_files:
+    - vars/main.yml
+  roles:
+    - migrate
+
+# Renew Let's Encrypt certificates after the migration finishes so all services
+# restarted above (proxy_proxy, openfire_server, voip_kamailio, sas_console,
+# sas_rabbitmq, sas_ldap) pick up fresh certs. The migrate role's final
+# set_fact step exposes CERT_FOLDER / OPENFIRE_ENABLED / KAMAILIO_ENABLED as
+# host facts for this play.
+- import_playbook: ../../../ssl/playbooks/renew.yml

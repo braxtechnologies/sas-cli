@@ -1,0 +1,74 @@
+- name: Copy templates to tmp folder
+  ansible.builtin.template:
+    src: "{{ item }}"
+    dest: "/opt/sas/deploy/{{ item }}"
+    owner: sas
+    group: sas
+    mode: '0644'
+  loop:
+    - rootPassword
+    - masterPassword
+    - ldapPassword
+    - sasEncryptionKey
+    - userPassword
+    - clusterPassword
+  no_log: "{{ not sas_debug_mode | default(false) }}"
+
+- name: List existing Docker secrets
+  ansible.builtin.shell: "docker secret ls --format {% raw %}'{{.Name}}'{% endraw %}"
+  register: existing_secrets
+  changed_when: false
+
+- name: Create Global Admin Secret
+  community.docker.docker_secret:
+    name: "secure-admin-password-{{ SECRET_VERSION }}"
+    data_src: /opt/sas/deploy/clusterPassword
+    state: present
+  when: "'secure-admin-password-' + SECRET_VERSION not in existing_secrets.stdout_lines"
+
+- name: Create Global Mysql User Secret
+  community.docker.docker_secret:
+    name: "user-password-{{ SECRET_VERSION }}"
+    data_src: /opt/sas/deploy/userPassword
+    state: present
+  when: "'user-password-' + SECRET_VERSION not in existing_secrets.stdout_lines"
+
+- name: Create SAS Encryption Secret
+  community.docker.docker_secret:
+    name: "sas-encryption-password-{{ SECRET_VERSION }}"
+    data_src: /opt/sas/deploy/sasEncryptionKey
+    state: present
+  when: "'sas-encryption-password-' + SECRET_VERSION not in existing_secrets.stdout_lines"
+
+- name: Create Ldap Admin Secret
+  community.docker.docker_secret:
+    name: "ldap-password-{{ SECRET_VERSION }}"
+    data_src: /opt/sas/deploy/ldapPassword
+    state: present
+  when: "'ldap-password-' + SECRET_VERSION not in existing_secrets.stdout_lines"
+
+- name: Create Ldap Master Admin Secret
+  community.docker.docker_secret:
+    name: "master-password-{{ SECRET_VERSION }}"
+    data_src: /opt/sas/deploy/masterPassword
+    state: present
+  when: "'master-password-' + SECRET_VERSION not in existing_secrets.stdout_lines"
+
+- name: Create Global Mysql Root User Secret
+  community.docker.docker_secret:
+    name: "root-password-{{ SECRET_VERSION }}"
+    data_src: /opt/sas/deploy/rootPassword
+    state: present
+  when: "'root-password-' + SECRET_VERSION not in existing_secrets.stdout_lines"
+
+- name: Remove temporary secret files
+  ansible.builtin.file:
+    path: "/opt/sas/deploy/{{ item }}"
+    state: absent
+  loop:
+    - rootPassword
+    - masterPassword
+    - ldapPassword
+    - sasEncryptionKey
+    - userPassword
+    - clusterPassword

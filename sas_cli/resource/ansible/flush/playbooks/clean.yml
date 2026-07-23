@@ -1,0 +1,8 @@
+---
+- name: Remove SAS installation
+  hosts: local
+  roles:
+    - cleanup
+  vars_files:
+    - vars/main.yml
+    - [ "vars/wazuh/{{ ansible_facts['os_family'] }}.yml","vars/wazuh/os_defaults.yml" ]

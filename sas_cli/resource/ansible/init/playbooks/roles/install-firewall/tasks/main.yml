@@ -1,0 +1,36 @@
+- name: Get running processes
+  ansible.builtin.shell: ps aux | grep "[u]nattended-upgrade-shutdown --wait-for-signal"
+  register: upgrade_process
+  failed_when: false
+  changed_when: false
+
+- name: Kill unattended-upgrade-shutdown process
+  ansible.builtin.shell: kill {{ item.split()[1] }}
+  with_items: "{{ upgrade_process.stdout_lines }}"
+  when: upgrade_process.stdout_lines | length > 0
+  become: yes
+
+- name: Remove ufw
+  ansible.builtin.package:
+    name: ufw
+    state: absent
+
+#- name: Install firewalld
+#  ansible.builtin.package:
+#    name: firewalld
+#    state: latest
+#
+#- name: Start firewalld service
+#  ansible.builtin.systemd:
+#    state: started
+#    name: firewalld
+#
+#- name: allow traffic in public zone on port 22/tcp
+#  ansible.builtin.shell:
+#    cmd: "firewall-cmd --zone=public --permanent --add-service=ssh"
+#
+#- name: Enable firewalld service
+#  ansible.builtin.systemd:
+#    name: firewalld
+#    enabled: yes
+#    masked: no

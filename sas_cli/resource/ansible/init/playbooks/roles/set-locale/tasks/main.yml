@@ -1,0 +1,17 @@
+- name: Ensure system default LANG is C.UTF-8
+  ansible.builtin.lineinfile:
+    path: /etc/environment
+    create: true
+    regexp: '^LANG='
+    line: 'LANG=C.UTF-8'
+    state: present
+    mode: '0644'
+
+- name: Ensure system default LC_ALL is C.UTF-8
+  ansible.builtin.lineinfile:
+    path: /etc/environment
+    create: true
+    regexp: '^LC_ALL='
+    line: 'LC_ALL=C.UTF-8'
+    state: present
+    mode: '0644'

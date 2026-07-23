@@ -1,0 +1,115 @@
+- name: Remove the Openfire stack
+  ansible.builtin.shell:
+    cmd: "docker stack rm openfire"
+  when: OPENFIRE_ENABLED | bool
+  ignore_errors: true
+
+- name: Remove cron task for openfire_backup"
+  ansible.builtin.cron:
+    name: "manager openfire_backup"
+    state: absent
+  when: OPENFIRE_ENABLED | bool
+
+#- name: disallow traffic in public zone on port 9091/tcp for an Openfire access
+#  ansible.builtin.shell:
+#    cmd: "firewall-cmd --zone=public --remove-port=9091/tcp --permanent"
+#  when:
+#    - OPENFIRE_ENABLED | bool
+#
+#- name: disallow traffic in public zone on port 7443/tcp for an Openfire access
+#  ansible.builtin.shell:
+#    cmd: "firewall-cmd --zone=public --remove-port=7443/tcp --permanent"
+#  when:
+#    - OPENFIRE_ENABLED | bool
+#
+#- name: disallow traffic in public zone on port 5223/tcp for an Openfire access
+#  ansible.builtin.shell:
+#    cmd: "firewall-cmd --zone=public --remove-port=5223/tcp --permanent"
+#  when:
+#    - OPENFIRE_ENABLED | bool
+#
+#- name: disallow traffic in public zone on port 5263/tcp for an Openfire access
+#  ansible.builtin.shell:
+#    cmd: "firewall-cmd --zone=public --remove-port=5263/tcp --permanent"
+#  when:
+#    - OPENFIRE_ENABLED | bool
+#
+#- name: disallow traffic in public zone on port 5262/tcp for an Openfire access
+#  ansible.builtin.shell:
+#    cmd: "firewall-cmd --zone=public --remove-port=5262/tcp --permanent"
+#  when:
+#    - OPENFIRE_ENABLED | bool
+#
+#- name: disallow traffic in public zone on port 7777/tcp for an Openfire access
+#  ansible.builtin.shell:
+#    cmd: "firewall-cmd --zone=public --remove-port=7777/tcp --permanent"
+#  when:
+#    - OPENFIRE_ENABLED | bool
+#
+#- name: disallow traffic in public zone on port 5275/tcp for an Openfire access
+#  ansible.builtin.shell:
+#    cmd: "firewall-cmd --zone=public --remove-port=5275/tcp --permanent"
+#  when:
+#    - OPENFIRE_ENABLED | bool
+#
+#- name: disallow traffic in public zone on port 5269/tcp for an Openfire access
+#  ansible.builtin.shell:
+#    cmd: "firewall-cmd --zone=public --remove-port=5269/tcp --permanent"
+#  when:
+#    - OPENFIRE_ENABLED | bool
+#
+#- name: disallow traffic in public zone on port 7070/tcp for an Openfire access
+#  ansible.builtin.shell:
+#    cmd: "firewall-cmd --zone=public --remove-port=7070/tcp --permanent"
+#  when:
+#    - OPENFIRE_ENABLED | bool
+#
+#- name: disallow traffic in public zone on port 5222/tcp for an Openfire access
+#  ansible.builtin.shell:
+#    cmd: "firewall-cmd --zone=public --remove-port=5222/tcp --permanent"
+#  when:
+#    - OPENFIRE_ENABLED | bool
+
+- name: "Remove menu for openfire logs to SAS"
+  ansible.builtin.shell: "docker service update --force -d --env-rm='OPENFIRE_ENABLED' sas_sas"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+  when:
+    - OPENFIRE_ENABLED | bool
+
+- name: "Notify the SAS console that Openfire was removed"
+  ansible.builtin.shell: "docker service update --force -d --env-rm='OPENFIRE_ENABLED' sas_console"
+  args:
+    executable: /bin/bash
+  ignore_errors: true
+  when:
+    - OPENFIRE_ENABLED | bool
+
+- name: Remove Voip directories
+  file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /opt/sas/openfire/mysql
+    - /opt/sas/openfire/backups/mysql
+    - /opt/sas/openfire/files
+    - /opt/sas/openfire/backups/mysql
+    - /opt/sas/openfire/keystore
+    - /var/log/sas/openfire
+  when:
+    - OPENFIRE_ENABLED | bool
+
+#- name: Restart firewalld service
+#  ansible.builtin.systemd_service:
+#    state: restarted
+#    name: firewalld
+#  when:
+#    - OPENFIRE_ENABLED | bool
+
+- name: Restart docker service
+  ansible.builtin.systemd_service:
+    state: restarted
+    name: docker
+  when:
+    - OPENFIRE_ENABLED | bool

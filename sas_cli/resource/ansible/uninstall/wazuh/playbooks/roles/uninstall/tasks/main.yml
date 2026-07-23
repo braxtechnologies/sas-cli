@@ -1,0 +1,15 @@
+- name: Remove the Wazuh agent for Debian
+  ansible.builtin.apt:
+    deb: "{{ WAZUH_PACKAGE }}"
+    state: present
+  when:
+    - ansible_facts['os_family'] == "Debian"
+    - WAZUH_ENABLED | bool
+
+- name: Remove Zabbix password file
+  file:
+    path: /var/ossec/etc/authd.pass
+    state: absent
+  ignore_errors: true
+  when:
+    - WAZUH_ENABLED | bool
