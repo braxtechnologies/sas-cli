@@ -858,7 +858,8 @@ def install(
                     time.sleep(10)
 
                     notifier.info(
-                        _("Waiting for the provisioning of the settings to be completed...")
+                        _("Waiting for the Portainer UI to become available. "
+                          "This can take a few minutes...")
                     )
 
                     portainer_connection = Portainer(
@@ -867,16 +868,22 @@ def install(
                         user_password=portainer_password,
                     )
 
-                    if portainer_connection.is_connected():
-                        if not portainer_connection.add_ldap(ldap_password):
-                            notifier.info(
-                                _("Problem with Portainer post-installation task. "
-                                  "Please check you Portainer Ldap configuration.")
-                            )
-                        else:
-                            portainer_connection.add_portainer_user(
-                                config["General"]["super_admin_name"]
-                            )
+                    if not portainer_connection.is_connected():
+                        notifier.warning(
+                            _("Could not reach the Portainer UI at {ip}:{port} to finish "
+                              "the post-installation setup. The service may still be starting. "
+                              "Please check that it is up and re-run the installation.")
+                            .format(ip=config["Network"]["local_ip"], port=Portainer.port)
+                        )
+                    elif not portainer_connection.add_ldap(ldap_password):
+                        notifier.info(
+                            _("Problem with Portainer post-installation task. "
+                              "Please check you Portainer Ldap configuration.")
+                        )
+                    else:
+                        portainer_connection.add_portainer_user(
+                            config["General"]["super_admin_name"]
+                        )
 
                     installation_status = True
                     notifier.success(

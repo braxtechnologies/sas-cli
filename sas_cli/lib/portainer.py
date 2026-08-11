@@ -1,4 +1,5 @@
 import json
+import time
 
 import requests
 
@@ -8,8 +9,15 @@ class Portainer:
     agent = "SAS/3.13.0"
     content_type = "application/json"
 
-    def __init__(self, ip: str, user_name: str, user_password: str) -> None:
-        self.timeout = 4.0
+    def __init__(
+            self,
+            ip: str,
+            user_name: str,
+            user_password: str,
+            retries: int = 30,
+            retry_delay: float = 10.0,
+    ) -> None:
+        self.timeout = 10.0
         self.ip = ip
         self.user_name = user_name
         self.user_password = user_password
@@ -18,9 +26,7 @@ class Portainer:
 
         self.headers: dict = {"Accept": self.content_type, "User-Agent": self.agent}
 
-        resp = self.request(
-            "auth", {"username": self.user_name, "password": self.user_password}, "POST"
-        )
+        resp = self.wait_for_auth(retries, retry_delay)
         if resp:
             self.jwt = resp["jwt"]
             self.headers["Authorization"] = "Bearer " + self.jwt
@@ -37,6 +43,20 @@ class Portainer:
                 )
                 if resp:
                     self.entrypoint = resp["Id"]
+
+    def wait_for_auth(self, retries: int, retry_delay: float) -> dict | bool:
+        """Authenticate, retrying while Portainer is still starting up."""
+        credentials = {"username": self.user_name, "password": self.user_password}
+
+        for attempt in range(max(retries, 1)):
+            resp = self.request("auth", credentials, "POST")
+            if resp:
+                return resp
+
+            if attempt < retries - 1:
+                time.sleep(retry_delay)
+
+        return False
 
     def get_url(self, uri: str) -> str:
         return "http://" + self.ip + ":" + str(self.port) + "/api/" + uri
@@ -81,15 +101,20 @@ class Portainer:
             self.headers["Content-Type"] = self.content_type
             data = json.dumps(data)
         else:
-            self.headers.pop("Content-Type")
+            self.headers.pop("Content-Type", None)
 
-        resp = requests.request(
-            method=method,
-            url=self.get_url(uri),
-            headers=self.headers,
-            timeout=self.timeout,
-            data=data,
-        )
+        try:
+            resp = requests.request(
+                method=method,
+                url=self.get_url(uri),
+                headers=self.headers,
+                timeout=self.timeout,
+                data=data,
+            )
+        except requests.RequestException:
+            # Portainer may still be starting up or unreachable — the caller
+            # decides how to report it, we never leak a traceback to the user.
+            return False
 
         if resp.status_code == requests.codes.ok:
             return resp.json()
