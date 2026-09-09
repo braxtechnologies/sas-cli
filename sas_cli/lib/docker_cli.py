@@ -43,12 +43,33 @@ def get_registry_password(registry_name: str, user_home_dir: str = "/root") -> s
 
 
 class Docker:
-    dcs_image = "registry.braxtech.net/sas/dcs:latest"
+    default_registry_domain = "registry.braxtech.net"
+    default_registry_project = "sas"
     socket = "unix:///var/run/docker.sock"
 
-    def __init__(self, tmp_folder: str) -> None:
+    def __init__(self, tmp_folder: str, config: Any = None) -> None:
         self.tmp_folder = tmp_folder
         self.client: docker_client.DockerClient | None = None
+        # Optional ConfigParser. Held rather than read once because callers re-read the
+        # instance config between commands, and a free-edition instance resolves
+        # registry_project to the public project, which is where its dcs image lives.
+        self.config = config
+
+    @property
+    def dcs_image(self) -> str:
+        """The decrypt-secret helper image, in whichever project this instance uses."""
+        domain = self.default_registry_domain
+        project = self.default_registry_project
+
+        if self.config is not None:
+            domain = self.config.get(
+                "Docker-Registry", "registry_domain", fallback=domain
+            )
+            project = self.config.get(
+                "Docker-Registry", "registry_project", fallback=project
+            )
+
+        return f"{domain}/{project}/dcs:latest"
 
     def init_client(self) -> None:
         if self.client is None:

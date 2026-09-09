@@ -1,3 +1,4 @@
+import configparser
 import json
 from unittest.mock import MagicMock, patch
 
@@ -110,3 +111,52 @@ class TestDocker:
 
         result = d.is_service_exists("sas_sas")
         assert result is False
+
+
+class TestDcsImage:
+    """The dcs helper image must follow whichever registry project the instance uses:
+    a free-edition instance has no credentials for the private one."""
+
+    def _config(self, **values):
+        parser = configparser.ConfigParser()
+        parser.read_dict({"Docker-Registry": values})
+        return parser
+
+    def test_defaults_to_private_project_without_config(self):
+        assert Docker("/tmp").dcs_image == "registry.braxtech.net/sas/dcs:latest"
+
+    def test_uses_configured_public_project(self):
+        docker = Docker(
+            "/tmp",
+            config=self._config(
+                registry_domain="registry.braxtech.net",
+                registry_project="sas-public",
+            ),
+        )
+        assert docker.dcs_image == "registry.braxtech.net/sas-public/dcs:latest"
+
+    def test_uses_configured_private_project(self):
+        docker = Docker(
+            "/tmp",
+            config=self._config(
+                registry_domain="registry.example.com", registry_project="sas"
+            ),
+        )
+        assert docker.dcs_image == "registry.example.com/sas/dcs:latest"
+
+    def test_falls_back_when_section_missing(self):
+        """An /etc/sas/sas-cli.conf written by an older release must not break."""
+        assert (
+            Docker("/tmp", config=configparser.ConfigParser()).dcs_image
+            == "registry.braxtech.net/sas/dcs:latest"
+        )
+
+    def test_tracks_config_reread_between_commands(self):
+        parser = self._config(
+            registry_domain="registry.braxtech.net", registry_project="sas"
+        )
+        docker = Docker("/tmp", config=parser)
+        assert docker.dcs_image == "registry.braxtech.net/sas/dcs:latest"
+
+        parser["Docker-Registry"]["registry_project"] = "sas-public"
+        assert docker.dcs_image == "registry.braxtech.net/sas-public/dcs:latest"

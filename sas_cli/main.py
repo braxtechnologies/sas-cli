@@ -79,6 +79,8 @@ config = configparser.ConfigParser()
 
 SAS_CONFIG = "/etc/sas/sas-cli.conf"
 APP_NAME = "sas-cli"
+# Fallback for instances whose /etc/sas/sas-cli.conf predates registry_project_public.
+DEFAULT_PUBLIC_REGISTRY_PROJECT = "sas-public"
 SAS_RESTORE_FOLDER = "/opt/sas/tmp"
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 TRANSLATION_DIR = APP_DIR + "/resource/locales"
@@ -88,7 +90,7 @@ translate = gettext.translation('main', localedir=TRANSLATION_DIR, languages=['e
 translate.install()
 _ = translate.gettext
 
-docker_client = Docker(MAIN_FOLDER)
+docker_client = Docker(MAIN_FOLDER, config=config)
 notifier = Notifier()
 runner = PlaybookRunner(notifier, _)
 
@@ -103,6 +105,17 @@ class OptionalSasApplication(str, Enum):
     homer = "homer"
     ntp = "ntp"
     dnscrypt = "dnscrypt"
+
+
+# Optional services whose images are published only to the private registry project.
+LICENSED_SERVICES = frozenset({
+    OptionalSasApplication.openfire,
+    OptionalSasApplication.kamailio,
+    OptionalSasApplication.grafana,
+    OptionalSasApplication.homer,
+    OptionalSasApplication.ntp,
+    OptionalSasApplication.dnscrypt,
+})
 
 
 class SslAction(str, Enum):
@@ -124,6 +137,24 @@ def verification_for_an_upgrade():
               "Please run the 'migrate' command to apply it.")
             .format(sas_cli_version=sas_cli_version)
         )
+
+
+def get_public_registry_project() -> str:
+    """The registry project holding the anonymously pullable base images."""
+    return config.get(
+        "Docker-Registry",
+        "registry_project_public",
+        fallback=DEFAULT_PUBLIC_REGISTRY_PROJECT,
+    )
+
+
+def is_licensed() -> bool:
+    """True when this instance was deployed with a Subscription Key.
+
+    The stored registry user is the marker: `init` only writes it when a key was
+    supplied, and it is what grants access to the private image project.
+    """
+    return config.get("Docker-Registry", "registry_user", fallback="") != ""
 
 
 def get_main_config(default_config_path) -> str | Path:
@@ -375,11 +406,29 @@ def init():
         else:
             break
 
+    notifier.info(
+        _("A Subscription Key unlocks the private image project and the optional services. "
+          "Leave it empty to deploy the free edition, which pulls the base images "
+          "anonymously from '{public_project}' and installs no optional service.")
+        .format(public_project=get_public_registry_project())
+    )
+
     while True:
-        sas_registry_subscription_key = typer.prompt("SAS Registry Subscription Key", hide_input=True)
+        sas_registry_subscription_key = typer.prompt(
+            "SAS Registry Subscription Key (empty = free edition)",
+            default="",
+            show_default=False,
+            hide_input=True,
+        )
 
         sas_registry_username = ""
         sas_registry_password = ""
+
+        # An empty key selects the free edition: no registry credentials are stored, so
+        # nothing logs into the registry and the public project is used instead.
+        if sas_registry_subscription_key == "":
+            break
+
         try:
             basic_sas_registry_subscription_key = "Basic " + sas_registry_subscription_key
             sas_registry_username, sas_registry_password = decode(
@@ -410,12 +459,26 @@ def init():
     table.add_column("Domain name")
     table.add_column("Admin username")
     table.add_column("Admin password")
+    table.add_column("Edition")
+    table.add_column("Registry project")
     table.add_column("Subscription Key")
+
+    if sas_registry_subscription_key == "":
+        sas_registry_project = get_public_registry_project()
+        sas_edition = _("free")
+        sas_registry_key_cell = "-"
+    else:
+        sas_registry_project = config["Docker-Registry"]["registry_project"]
+        sas_edition = _("licensed")
+        sas_registry_key_cell = sas_registry_subscription_key
+
     table.add_row(
         f"{sas_domain_name}",
         f"{sas_admin_username}",
         f"{sas_admin_password}",
-        f"{sas_registry_subscription_key}",
+        f"{sas_edition}",
+        f"{config['Docker-Registry']['registry_domain']}/{sas_registry_project}",
+        f"{sas_registry_key_cell}",
     )
     console.print(table)
 
@@ -424,6 +487,7 @@ def init():
     config["General"]["domain"] = sas_domain_name
     config["General"]["super_admin_name"] = sas_admin_username
     config["Docker-Registry"]["registry_user"] = sas_registry_username
+    config["Docker-Registry"]["registry_project"] = sas_registry_project
     config["Docker"]["docker_user"] = get_owner_username()
     config["Network"]["local_ip"] = local_ip
     config["Network"]["public_ip"] = sas_domain_ip
@@ -659,6 +723,20 @@ def install(
     installation_status = False
 
     verification_for_an_upgrade()
+
+    config.read(MAIN_CONFIG_FILE)
+    if service in LICENSED_SERVICES and not is_licensed():
+        # These services' images exist only in the private project, which a free instance
+        # has no credentials for. Fail here rather than midway through the deploy on an
+        # image pull the operator cannot interpret.
+        notifier.error(
+            _("The '{service}' service is not available on the free edition: its images are "
+              "published only to the private registry project and this instance was deployed "
+              "without a Subscription Key. Redeploy with a key to enable it.")
+            .format(service=service.value)
+        )
+        raise typer.Exit(code=1)
+
     match service:
         case "wazuh":
             config.read(MAIN_CONFIG_FILE)

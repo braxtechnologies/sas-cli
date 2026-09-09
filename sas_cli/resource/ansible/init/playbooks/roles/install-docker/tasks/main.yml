@@ -97,6 +97,9 @@
     reauthorize: yes
     debug: yes
   no_log: "{{ not sas_debug_mode | default(false) }}"
+  # The free edition stores no Subscription Key, so there is nothing to log in with and
+  # its images are pulled anonymously from the public registry project.
+  when: REGISTRY_USER | default('') | length > 0
 
 - name: Init a new swarm
   community.docker.docker_swarm:

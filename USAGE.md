@@ -78,6 +78,8 @@ SAS Initialization. **Fully interactive — takes no command-line options.**
 
 Prompts for: SAS Domain name, SAS Admin username (email), SAS Admin password (with confirmation), and SAS Registry Subscription Key. Each value is validated; the command will re-prompt on invalid input.
 
+The Subscription Key is optional and selects the edition. Supplying one deploys the licensed edition, pulling images from the private `sas` registry project. Leaving it empty deploys the free edition, which stores no registry credentials and pulls the base images anonymously from the public `sas-public` project; the six optional services published only to the private project (`openfire`, `kamailio`, `grafana`, `homer`, `ntp`, `dnscrypt`) are then unavailable. See [installation](/docs/user-guide/deployment/installation.md).
+
 If SAS is already installed, `init` detects this and offers to **upgrade** (delegates to `migrate`) when the bundled version is newer, or to **redeploy** (delegates to `flush` + clean install) otherwise.
 
 **Usage**:
