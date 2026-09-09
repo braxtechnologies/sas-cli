@@ -160,10 +160,6 @@ msgstr "No hay ningún servicio docker '{service}' en su sistema."
 msgid "Seems like you already have {service} installed. Do you want to reinstall it?"
 msgstr "Parece que ya tiene {service} instalado. ¿Desea reinstalarlo?"
 
-#: sas_cli/main.py:652
-msgid "The Wazuh Agent installation process has been completed successfully."
-msgstr "El proceso de instalación del agente Wazuh se ha completado correctamente."
-
 #: sas_cli/main.py:709
 msgid "The Openfire Server installation process has been completed successfully."
 msgstr "El proceso de instalación del servidor Openfire se ha completado correctamente."
@@ -195,10 +191,6 @@ msgstr "El proceso de instalación de la interfaz de Grafana se ha completado co
 #: sas_cli/main.py:953
 msgid "The Homer UI installation process has been completed successfully."
 msgstr "El proceso de instalación de la interfaz de Homer se ha completado correctamente."
-
-#: sas_cli/main.py:979
-msgid "The Zabbix Agent installation process has been completed successfully."
-msgstr "El proceso de instalación del agente Zabbix se ha completado correctamente."
 
 #: sas_cli/main.py:999
 msgid "The DNS Crypt installation process has been completed successfully."

@@ -57,10 +57,8 @@ class BackupAction(Action):
             "PORTAINER_ENABLED": config['Services']['portainer_enabled'],
             "GRAFANA_ENABLED": config['Services']['grafana_enabled'],
             "HOMER_ENABLED": config['Services']['homer_enabled'],
-            "WAZUH_ENABLED": config['Services']['wazuh_enabled'],
             "DNSCRYPT_ENABLED": config['Services']['dnscrypt_enabled'],
             "NTP_ENABLED": config['Services']['ntp_enabled'],
-            "ZABBIX_ENABLED": config['Services']['zabbix_enabled'],
             "SAS_VERSION": config['General']['sas_version'],
             "DOMAIN": config['General']['domain'],
             "SUPER_ADMIN_NAME": config['General']['super_admin_name'],
@@ -73,7 +71,6 @@ class BackupAction(Action):
             "MEMCACHED_VERSION": config['Version']['memcached_version'],
             "PROXY_VERSION": config['Version']['proxy_version'],
             "SAS_VERSION": config['Version']['sas_version'],
-            "ZABBIX_VERSION": config['Version']['zabbix_version'],
             "SAS_STORAGE_VERSION": config['Version']['sas_storage_version'],
             "LSC_VERSION": config['Version']['lsc_version'],
             "SAS_SERVER_VERSION": config['Version']['sas_server_version'],
@@ -126,8 +123,6 @@ class RestoreAction(Action):
             "OPENFIRE_ENABLED": config['Services']['openfire_enabled'],
             "DOMAIN": config['General']['domain'],
             "KAMAILIO_ENABLED": config['Services']['kamailio_enabled'],
-            "WAZUH_ENABLED": config['Services']['wazuh_enabled'],
-            "ZABBIX_ENABLED": config['Services']['zabbix_enabled'],
             "SAS_DB_PREFIX": config['Additional']['sas_db_prefix']
         }
 
@@ -180,10 +175,8 @@ class FlushInstanceAction(Action):
             "PORTAINER_ENABLED": config['Services']['portainer_enabled'],
             "GRAFANA_ENABLED": config['Services']['grafana_enabled'],
             "HOMER_ENABLED": config['Services']['homer_enabled'],
-            "WAZUH_ENABLED": config['Services']['wazuh_enabled'],
             "DNSCRYPT_ENABLED": config['Services']['dnscrypt_enabled'],
-            "NTP_ENABLED": config['Services']['ntp_enabled'],
-            "ZABBIX_ENABLED": config['Services']['zabbix_enabled']
+            "NTP_ENABLED": config['Services']['ntp_enabled']
         })
 
 
@@ -207,34 +200,6 @@ class CleanUpAction(Action):
 
     def set_env(self, config: Any) -> None:
         pass
-
-
-class WazuhUninstallAction(Action):
-
-    def __init__(self, base_folder: str) -> None:
-        super().__init__(base_folder)
-        self.dir += "/uninstall/wazuh/playbooks"
-        self.playbook = "uninstall.yml"
-
-    def set_env(self, config: Any) -> None:
-        self.set_config({
-            "WAZUH_ENABLED": config['Services']['wazuh_enabled']
-        })
-
-
-class WazuhAction(Action):
-
-    def __init__(self, base_folder: str) -> None:
-        super().__init__(base_folder)
-        self.dir += "/install/wazuh/playbooks"
-        self.playbook = "install.yml"
-
-    def set_env(self, config: dict) -> None:
-        self.set_config({
-            "WAZUH_SERVER": config["wazuh_server"],
-            "WAZUH_PASSWORD": config["wazuh_password"],
-            "WAZUH_AGENT_NAME": config["domain"]
-        })
 
 
 class OpenfireUninstallAction(Action):
@@ -411,35 +376,6 @@ class HomerAction(Action):
             "HOMER_VERSION": config['Version']['homer_version'],
             "SUPER_ADMIN_NAME": config['General']['super_admin_name'],
             "KAMAILIO_ENABLED": config['Services']['kamailio_enabled']
-        })
-
-
-class ZabbixUninstallAction(Action):
-    def __init__(self, base_folder: str) -> None:
-        super().__init__(base_folder)
-        self.dir += "/uninstall/zabbix/playbooks"
-        self.playbook = "uninstall.yml"
-
-    def set_env(self, config: Any) -> None:
-        self.set_config({
-            "ZABBIX_ENABLED": config['Services']['zabbix_enabled']
-        })
-
-
-class ZabbixAction(Action):
-
-    def __init__(self, base_folder: str) -> None:
-        super().__init__(base_folder)
-        self.dir += "/install/zabbix/playbooks"
-        self.playbook = "install.yml"
-
-    def set_env(self, config: Any) -> None:
-        self.set_config({
-            "DOMAIN": config['General']['domain'],
-            "PUBLIC_IP": config['Network']['public_ip'],
-            "ZABBIX_VERSION": config['Version']['zabbix_version'],
-            "SUPER_ADMIN_NAME": config['General']['super_admin_name'],
-            "DISTRIBUTION_VERSION": config['Distro']['version']
         })
 
 

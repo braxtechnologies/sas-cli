@@ -1,7 +1,0 @@
----
-- name: Un-Install Zabbix Agent
-  hosts: local
-  vars_files:
-    - vars/main.yml
-  roles:
-    - uninstall

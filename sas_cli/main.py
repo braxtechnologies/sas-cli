@@ -16,7 +16,6 @@ from enum import Enum
 from pathlib import Path
 
 import certifi
-import distro
 import dns.resolver
 import docker
 import typer
@@ -37,8 +36,6 @@ from sas_cli.lib.action import (
     GenerateSelfSignedAction,
     NtpAction,
     HomerAction,
-    WazuhAction,
-    ZabbixAction,
     RestoreAction,
     CleanUpAction,
     GrafanaAction,
@@ -51,12 +48,10 @@ from sas_cli.lib.action import (
     RunMigrationAction,
     RequestLetsEncryptAction,
     RenewLetsEncryptAction,
-    WazuhUninstallAction,
     OpenfireUninstallAction,
     PortainerUninstallAction,
     GrafanaUninstallAction,
     HomerUninstallAction,
-    ZabbixUninstallAction,
     DnsCryptUninstallAction,
     NtpUninstallAction,
     KamailioUninstallAction
@@ -100,8 +95,6 @@ class OptionalSasApplication(str, Enum):
     kamailio = "kamailio"
     portainer = "portainer"
     grafana = "grafana"
-    zabbix = "zabbix"
-    wazuh = "wazuh"
     homer = "homer"
     ntp = "ntp"
     dnscrypt = "dnscrypt"
@@ -738,33 +731,6 @@ def install(
         raise typer.Exit(code=1)
 
     match service:
-        case "wazuh":
-            config.read(MAIN_CONFIG_FILE)
-
-            if config["Services"]["wazuh_enabled"] == "true":
-                typer.confirm(
-                    _("Seems like you already have {service} installed. Do you want to reinstall it?")
-                    .format(service="a Wazuh Agent"),
-                    abort=True,
-                )
-
-            wazuh_server = typer.prompt("Wazuh server")
-            wazuh_password = typer.prompt("Wazuh access password", hide_input=True)
-
-            action = WazuhAction(MAIN_FOLDER)
-            action.set_env({
-                "wazuh_server": wazuh_server,
-                "wazuh_password": wazuh_password,
-                "domain": config["General"]["domain"],
-            })
-
-            if runner.run(action):
-                installation_status = True
-                set_service_status("wazuh_enabled", "true")
-                notifier.success(
-                    _("The Wazuh Agent installation process has been completed successfully.")
-                )
-
         case "openfire":
             config.read(MAIN_CONFIG_FILE)
 
@@ -1072,32 +1038,6 @@ def install(
                     notifier.success(
                         _("The Homer UI installation process has been completed successfully.")
                     )
-
-        case "zabbix":
-            config.read(MAIN_CONFIG_FILE)
-
-            if config["Services"]["zabbix_enabled"] == "true":
-                typer.confirm(
-                    _("Seems like you already have {service} installed. Do you want to reinstall it?")
-                    .format(service="a Zabbix Agent"),
-                    abort=True,
-                )
-
-            try:
-                config.add_section('Distro')
-                config.set('Distro', 'version', distro.version())
-            except configparser.DuplicateSectionError:
-                pass
-
-            action = ZabbixAction(MAIN_FOLDER)
-            action.set_env(config)
-
-            if runner.run(action):
-                installation_status = True
-                set_service_status("zabbix_enabled", "true")
-                notifier.success(
-                    _("The Zabbix Agent installation process has been completed successfully.")
-                )
 
         case "dnscrypt":
             config.read(MAIN_CONFIG_FILE)
@@ -1475,17 +1415,11 @@ def restore(
     if old_config["Services"]["kamailio_enabled"] == "true" and config["Services"]["kamailio_enabled"] == "false":
         install(service=OptionalSasApplication("kamailio"))
 
-    if old_config["Services"]["wazuh_enabled"] == "true" and config["Services"]["wazuh_enabled"] == "false":
-        install(service=OptionalSasApplication("wazuh"))
-
     if old_config["Services"]["ntp_enabled"] == "true" and config["Services"]["ntp_enabled"] == "false":
         install(service=OptionalSasApplication("ntp"))
 
     if old_config["Services"]["dnscrypt_enabled"] == "true" and config["Services"]["dnscrypt_enabled"] == "false":
         install(service=OptionalSasApplication("dnscrypt"))
-
-    if old_config["Services"]["zabbix_enabled"] == "true" and config["Services"]["zabbix_enabled"] == "false":
-        install(service=OptionalSasApplication("zabbix"))
 
     try:
         config.add_section('Additional')
@@ -1676,8 +1610,6 @@ def uninstall(
     action = None
 
     match service:
-        case "wazuh":
-            action = WazuhUninstallAction(MAIN_FOLDER)
         case "openfire":
             action = OpenfireUninstallAction(MAIN_FOLDER)
         case "kamailio":
@@ -1688,8 +1620,6 @@ def uninstall(
             action = GrafanaUninstallAction(MAIN_FOLDER)
         case "homer":
             action = HomerUninstallAction(MAIN_FOLDER)
-        case "zabbix":
-            action = ZabbixUninstallAction(MAIN_FOLDER)
         case "dnscrypt":
             action = DnsCryptUninstallAction(MAIN_FOLDER)
         case "ntp":

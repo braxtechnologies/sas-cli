@@ -1,3 +1,0 @@
-WAZUH_PACKAGE: https://packages.wazuh.com/4.x/yum/wazuh-agent-4.5.2-1.x86_64.rpm
-SERVICE_NAME: auditd
-PACKAGE_NAME: audit-libs

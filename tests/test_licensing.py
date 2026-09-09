@@ -62,15 +62,13 @@ class TestLicensedServices:
             "dnscrypt",
         }
 
-    @pytest.mark.parametrize(
-        "service",
-        [
-            OptionalSasApplication.wazuh,
-            OptionalSasApplication.zabbix,
-            OptionalSasApplication.portainer,
-        ],
-    )
-    def test_services_without_private_images_stay_available(self, service):
-        """wazuh and zabbix pull no image from REGISTRY_PROJECT, and portainer needs
-        only dcs, which the public project carries for the free path anyway."""
-        assert service not in main.LICENSED_SERVICES
+    def test_portainer_stays_available(self):
+        """portainer's own images come from Docker Hub; its only private-project
+        reference is dcs, which the public project carries for the free path anyway."""
+        assert OptionalSasApplication.portainer not in main.LICENSED_SERVICES
+
+    def test_gate_covers_all_but_portainer(self):
+        """With wazuh and zabbix removed, portainer is the only ungated service."""
+        assert set(OptionalSasApplication) - main.LICENSED_SERVICES == {
+            OptionalSasApplication.portainer
+        }

@@ -104,7 +104,7 @@ $ sas-cli install [OPTIONS]
 
 **Options**:
 
-* `--service [openfire|kamailio|portainer|grafana|zabbix|wazuh|homer|ntp|dnscrypt]`: Optional Service to install.  [required]
+* `--service [openfire|kamailio|portainer|grafana|homer|ntp|dnscrypt]`: Optional Service to install.  [required]
 * `--help`: Show this message and exit.
 
 ## `sas-cli password`
@@ -183,7 +183,7 @@ $ sas-cli uninstall [OPTIONS]
 
 **Options**:
 
-* `--service [openfire|kamailio|portainer|grafana|zabbix|wazuh|homer|ntp|dnscrypt]`: Optional Service to un-install.  [required]
+* `--service [openfire|kamailio|portainer|grafana|homer|ntp|dnscrypt]`: Optional Service to un-install.  [required]
 * `--help`: Show this message and exit.
 
 ## `sas-cli version`

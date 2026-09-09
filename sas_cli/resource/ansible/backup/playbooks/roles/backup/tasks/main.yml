@@ -61,39 +61,6 @@
     state: present
     regexp: '^registry_password ='
     line: "registry_password = {{ REGISTRY_PASSWORD }}"
-############################ Zabbix backup ##############################
-- name: ZABBIX - Create a backup folder for Zabbix config in the tmp directory.
-  file:
-    path: "{{ BACKUP_FOLDER }}/backup/zabbix"
-    state: directory
-    mode: 0777
-  when:
-    - ZABBIX_ENABLED | bool
-
-- name: ZABBIX - Copy the 'zabbix_agent2.conf' file to the tmp directory.
-  copy:
-    src: /etc/zabbix/zabbix_agent2.conf
-    dest: "{{ BACKUP_FOLDER }}/backup/zabbix/zabbix_agent2.conf"
-    mode: 0755
-  when:
-    - ZABBIX_ENABLED | bool
-############################ Wazuh backup ###############################
-- name: WAZUH - Create a backup folder for Wazuh configs in the tmp directory.
-  file:
-    path: "{{ BACKUP_FOLDER }}/backup/wazuh"
-    state: directory
-    mode: 0777
-  when:
-    - WAZUH_ENABLED | bool
-
-- name: WAZUH - Create a tar.gz archive for the Wazuh agent.
-  community.general.archive:
-    path: "/var/ossec/"
-    dest: "{{ BACKUP_FOLDER }}/backup/wazuh/data.tar.gz"
-    format: gz
-    force_archive: true
-  when:
-    - WAZUH_ENABLED | bool
 ############################ Logs backup ################################
 - name: SAS - Stop ElasticSearch service.
   ansible.builtin.shell: "docker service update --force --replicas=0 -d logs_elasticsearch"

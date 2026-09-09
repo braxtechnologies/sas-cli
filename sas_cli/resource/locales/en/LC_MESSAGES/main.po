@@ -152,10 +152,6 @@ msgstr ""
 msgid "Seems like you already have {service} installed. Do you want to reinstall it?"
 msgstr ""
 
-#: sas_cli/main.py:652
-msgid "The Wazuh Agent installation process has been completed successfully."
-msgstr ""
-
 #: sas_cli/main.py:709
 msgid "The Openfire Server installation process has been completed successfully."
 msgstr ""
@@ -186,10 +182,6 @@ msgstr ""
 
 #: sas_cli/main.py:953
 msgid "The Homer UI installation process has been completed successfully."
-msgstr ""
-
-#: sas_cli/main.py:979
-msgid "The Zabbix Agent installation process has been completed successfully."
 msgstr ""
 
 #: sas_cli/main.py:999

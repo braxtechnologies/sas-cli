@@ -1,8 +1,0 @@
-- name: Remove the Zabbix Agent for Debian
-  ansible.builtin.apt:
-    pkg:
-      - zabbix-agent2
-      - zabbix-agent2-plugin-*
-  when:
-    - ansible_facts['os_family'] == "Debian"
-    - ZABBIX_ENABLED | bool
