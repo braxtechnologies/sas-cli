@@ -234,3 +234,45 @@ class TestClaimSecrecy:
                      key_file=None, force=False)
         rendered = {s: dict(config[s]) for s in config.sections()}
         assert "SECRET-CLAIM-VALUE" not in str(rendered)
+
+
+class TestInitActivation:
+    def test_an_empty_prompt_skips_activation_entirely(self, mocker):
+        """Installing without a licence is a supported state, not an error."""
+        mocker.patch.object(main.typer, "prompt", return_value="")
+        activate = mocker.patch.object(lw, "activate")
+        main.activate_during_init("mdm.example.com")
+        assert not activate.called
+
+    def test_a_failed_activation_does_not_raise(self, mocker):
+        """init must complete. Activation is a network call to a third party;
+        an install that half-fails on it leaves a state nobody can describe."""
+        mocker.patch.object(main.typer, "prompt", return_value="ABCD")
+        mocker.patch.object(lw, "activate", return_value=lw.WatcherResult(9, "", "unreachable"))
+        mocker.patch.object(main.notifier, "error")
+        main.activate_during_init("mdm.example.com")  # must not raise
+
+    def test_a_failed_activation_names_the_command_to_retry_with(self, mocker):
+        mocker.patch.object(main.typer, "prompt", return_value="ABCD")
+        mocker.patch.object(lw, "activate", return_value=lw.WatcherResult(9, "", "unreachable"))
+        warning = mocker.patch.object(main.notifier, "warning")
+        mocker.patch.object(main.notifier, "error")
+        main.activate_during_init("mdm.example.com")
+        assert any("sas-cli license" in call.args[0] for call in warning.call_args_list)
+
+    def test_a_missing_binary_does_not_stop_the_install_either(self, mocker):
+        mocker.patch.object(main.typer, "prompt", return_value="ABCD")
+        mocker.patch.object(lw, "activate", side_effect=lw.WatcherNotInstalled("absent"))
+        mocker.patch.object(main.notifier, "error")
+        main.activate_during_init("mdm.example.com")  # must not raise
+
+    def test_the_claim_typed_at_init_reaches_no_notifier_call(self, mocker):
+        claim = "SECRET-CLAIM-VALUE"
+        mocker.patch.object(main.typer, "prompt", return_value=claim)
+        mocker.patch.object(lw, "activate", return_value=lw.WatcherResult(8, "", "claim_not_found"))
+        calls = []
+        for level in ("info", "warning", "error"):
+            mocker.patch.object(main.notifier, level,
+                                side_effect=lambda m, _c=calls: _c.append(m))
+        main.activate_during_init("mdm.example.com")
+        assert not any(claim in message for message in calls)

@@ -328,6 +328,49 @@ def resolve_claim(code: str | None, key_file: str | None) -> str:
     )
 
 
+def activate_during_init(domain: str) -> None:
+    """Offer activation at the end of `init`. Never fails the install.
+
+    Activation is a call to a third party across a network. An install that
+    half-fails on it leaves an appliance in a state nobody can describe, whereas
+    one that completes and asks for a second command is ordinary operations.
+    """
+    claim = typer.prompt(
+        _("SAS License code or .key path (empty = activate later)"),
+        default="",
+        show_default=False,
+        hide_input=True,
+    )
+
+    if claim == "":
+        notifier.info(
+            _("No license supplied. Activate later with: "
+              "sas-cli license --action=activate")
+        )
+        return
+
+    try:
+        result = license_watcher.activate(claim, domain)
+    except license_watcher.WatcherNotInstalled as exc:
+        notifier.error(
+            _("The license watcher is not installed ({detail}); nothing was activated.")
+            .format(detail=exc)
+        )
+        return
+
+    if result.stdout:
+        console.print(result.stdout, markup=False, highlight=False)
+
+    severity, message = license_watcher.describe(result)
+    getattr(notifier, severity)(message)
+
+    if not result.ok:
+        notifier.warning(
+            _("The installation itself succeeded. Retry activation with: "
+              "sas-cli license --action=activate")
+        )
+
+
 @sas.command()
 def init():
     """
@@ -564,6 +607,8 @@ def init():
     save_config(SAS_CONFIG)
 
     if is_success:
+        activate_during_init(config["General"]["domain"])
+
         notifier.success(
             _("You are almost ready to go. We need to reboot your server now. "
               "After reboot please go to 'https://{sas_domain_name}/' and continue setup your SAS "
