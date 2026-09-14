@@ -1,10 +1,24 @@
+# 0777, matching create-directories-services' sibling /var/log/sas/* dirs:
+# rsyslog drops privileges to user `syslog` on Debian/Ubuntu and cannot
+# create a file under a 0755 root:root directory.
 - name: Create the license watcher log directory
   ansible.builtin.file:
     path: /var/log/sas/license
     state: directory
     owner: root
     group: root
-    mode: '0755'
+    mode: '0777'
+
+# Pre-created for the same reason as its sibling sasUpdater.log: rsyslog
+# (user `syslog`) needs the file to already exist and be writable, not just
+# the directory.
+- name: Create 'watcher.log' file
+  ansible.builtin.file:
+    path: /var/log/sas/license/watcher.log
+    state: touch
+    owner: root
+    group: root
+    mode: '0777'
 
 - name: Create the watcher state directory
   ansible.builtin.file:
@@ -81,8 +95,18 @@
 # Enabled, not started. An appliance with no instance credential exits 3, and
 # the unit's RestartPreventExitStatus=3 makes that a stop rather than a restart
 # loop -- but starting it here would still log a failure on every unlicensed
-# install. `sas-cli license --action=activate` starts it once there is a
-# credential to run with.
+# install.
+#
+# Verified against sas_cli/lib/license_watcher.py: neither `sas-cli license
+# --action=activate` nor `license-checker activate` starts this unit. Both
+# only ever run /usr/local/bin/license-checker as a one-off subprocess
+# (`activate <claim> <domain>`) and report its exit code; nothing in
+# sas-cli or the wrapper issues `systemctl start` against
+# sas-license-watcher. Enabled here means it starts on the next boot; until
+# then, or until something starts it explicitly, an activated appliance's
+# watcher is enabled but not running. This is a real operational gap, not
+# a documented handoff -- there is currently no command that starts the
+# watcher after `activate` succeeds.
 - name: Enable the license watcher
   ansible.builtin.systemd_service:
     name: sas-license-watcher

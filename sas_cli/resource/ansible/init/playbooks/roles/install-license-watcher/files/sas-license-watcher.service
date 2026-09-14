@@ -11,9 +11,24 @@ RestartSec=30
 # Exit 3 is "no instance credential; run `activate` first", which is an ordinary
 # state for an appliance installed without a licence -- not a crash. Without
 # this, Restart=always turns every unlicensed install into a restart every
-# thirty seconds, forever. `license-checker activate` starts the unit once the
-# appliance has a credential to run with.
+# thirty seconds, forever.
+#
+# Verified against sas_cli/lib/license_watcher.py: `license-checker activate`
+# does NOT start this unit -- it is a one-off subprocess invocation
+# (`license-checker activate <claim> <domain>`) run directly by sas-cli, not
+# a systemctl call. Nothing currently starts this unit after activation
+# except the next boot (it is enabled, see install-license-watcher's
+# tasks/main.yml) or an operator/`systemctl start` doing so explicitly.
 RestartPreventExitStatus=3
+
+# The binary owns its syslog identity: it calls syslog.openlog with exactly
+# "SAS-LICENSE-WATCHER", which is what sas.license.watcher.conf's rsyslog
+# filter (`$programname == 'SAS-LICENSE-WATCHER'`) matches on. No
+# StandardOutput=/StandardError=/SyslogIdentifier= is set here -- unlike the
+# sibling unit's pattern -- because setting SyslogIdentifier here would not
+# change what the binary itself logs as via openlog(), and would invite a
+# mismatch with the filter's exact, case-sensitive string if someone changed
+# only one side.
 User=root
 Group=sas
 UMask=0077
