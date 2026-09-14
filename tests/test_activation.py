@@ -120,11 +120,20 @@ class TestDescribe:
 
 
 @pytest.fixture
-def config(monkeypatch):
+def config(monkeypatch, tmp_path):
     parser = configparser.ConfigParser()
     parser.read_dict({"General": {"domain": "mdm.example.com"}})
     monkeypatch.setattr(main, "config", parser)
     monkeypatch.setattr(main, "verification_for_an_upgrade", lambda: None)
+
+    # license() reads MAIN_CONFIG_FILE itself, like every other command does
+    # after verification_for_an_upgrade(). Point that read at a real file
+    # carrying the same domain so the in-memory config survives the read.
+    config_file = tmp_path / "sas-cli.conf"
+    with open(config_file, "w") as f:
+        parser.write(f)
+    monkeypatch.setattr(main, "MAIN_CONFIG_FILE", str(config_file))
+
     return parser
 
 
@@ -186,6 +195,24 @@ class TestLicenseCommand:
                             return_value=lw.WatcherResult(0, '{"never_activated": true}', ""))
         main.license(action=main.LicenseAction.status, code=None, key_file=None, force=False)
         assert "never_activated" in capsys.readouterr().out
+
+    def test_an_unconfigured_domain_refuses_to_activate(self, monkeypatch, tmp_path, mocker):
+        """The packaged config ships with an empty domain. Activating before
+        `init` must not hand the watcher an empty string."""
+        parser = configparser.ConfigParser()
+        parser.read_dict({"General": {"domain": ""}})
+        monkeypatch.setattr(main, "config", parser)
+        monkeypatch.setattr(main, "verification_for_an_upgrade", lambda: None)
+        config_file = tmp_path / "sas-cli.conf"
+        with open(config_file, "w") as f:
+            parser.write(f)
+        monkeypatch.setattr(main, "MAIN_CONFIG_FILE", str(config_file))
+
+        activate = mocker.patch.object(lw, "activate")
+        error = mocker.patch.object(main.notifier, "error")
+        main.license(action=main.LicenseAction.activate, code="ABCD", key_file=None, force=False)
+        assert not activate.called
+        assert error.called
 
 
 class TestClaimSecrecy:

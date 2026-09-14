@@ -1187,15 +1187,23 @@ def license(
     from this appliance's configuration and is never typed.
     """
     verification_for_an_upgrade()
+    config.read(MAIN_CONFIG_FILE)
 
     try:
         match action:
             case LicenseAction.status:
                 result = license_watcher.status()
             case _:
+                domain = config["General"].get("domain", "")
+                if not domain:
+                    notifier.error(
+                        _("This appliance has no configured domain. Run "
+                          "'sas-cli init' first, then activate.")
+                    )
+                    return
                 claim = resolve_claim(code, key_file)
                 result = license_watcher.activate(
-                    claim, config["General"]["domain"], force=force
+                    claim, domain, force=force
                 )
     except license_watcher.WatcherNotInstalled as exc:
         notifier.error(
