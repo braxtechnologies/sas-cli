@@ -309,6 +309,13 @@ def get_public_ip(domain_name) -> str:
 
 LICENSE_DB_USER = "sas_license"
 
+# The appliance's database name. Hardcoded here because there is no single
+# source for it: docker-stack-sas.yml carries the same literal three times
+# (MYSQL_DATABASE, MYSQL_DB, DB_NAME) and sas.env a fourth (SAS_DB_NAME).
+# Those four and this one must agree; changing the database name means
+# changing all five.
+SAS_DATABASE_NAME = "sas_db_jWA3"
+
 
 def ensure_license_credentials() -> None:
     """Generate the licence database password once, and never rotate it.
@@ -620,6 +627,7 @@ def init():
     # read. LICENSE_SERVER_URL needs no such entry: it flattens automatically
     # from config['General']['license_server_url'].
     env_dict["LICENSE_USER"] = LICENSE_DB_USER
+    env_dict["MYSQL_DATABASE"] = SAS_DATABASE_NAME
     env_dict["LICENSE_PASSWORD"] = config["Password"]["license_user_password"]
     with open(f"{MAIN_FOLDER}/init/playbooks/vars/main.yml", "w") as env_file:
         yaml.safe_dump(
