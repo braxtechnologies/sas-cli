@@ -106,16 +106,17 @@
 # loop -- but starting it here would still log a failure on every unlicensed
 # install.
 #
-# Verified against sas_cli/lib/license_watcher.py: neither `sas-cli license
-# --action=activate` nor `license-checker activate` starts this unit. Both
-# only ever run /usr/local/bin/license-checker as a one-off subprocess
-# (`activate <claim> <domain>`) and report its exit code; nothing in
-# sas-cli or the wrapper issues `systemctl start` against
-# sas-license-watcher. Enabled here means it starts on the next boot; until
-# then, or until something starts it explicitly, an activated appliance's
-# watcher is enabled but not running. This is a real operational gap, not
-# a documented handoff -- there is currently no command that starts the
-# watcher after `activate` succeeds.
+# Nothing at install time starts it. On `init`, a reboot follows shortly
+# after this role and the enabled unit comes up there. On the "activate
+# later" path -- `sas-cli license --action=activate` on an already-running
+# appliance, with no reboot coming -- the `license` command itself issues
+# `systemctl start sas-license-watcher` after a successful activation (see
+# license_watcher.start_service() and its call site in main.py's `license`
+# command); a failure to start there is reported to the operator but does
+# not fail the command, since the activation itself already succeeded.
+# `activate_during_init` (the prompt at the end of `init`) does NOT start it
+# itself -- `init` reboots immediately afterwards regardless, so starting it
+# seconds early buys nothing.
 - name: Enable the license watcher
   ansible.builtin.systemd_service:
     name: sas-license-watcher

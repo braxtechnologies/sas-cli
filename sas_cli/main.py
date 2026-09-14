@@ -1340,6 +1340,26 @@ def license(
     if result.stdout:
         console.print(result.stdout, markup=False, highlight=False)
 
+    if action != LicenseAction.status and result.ok:
+        # install-license-watcher enables the unit but does not start it
+        # (see that role's tasks/main.yml). On `init`, a reboot follows
+        # immediately and the enabled unit starts there -- but this command
+        # is also the documented "activate later" path
+        # (`sas-cli license --action=activate` on an already-running
+        # appliance), which has no reboot. Without this, a successful
+        # activation here left the operator with no running watcher, and no
+        # telemetry, until whatever next unrelated reboot happened.
+        # A start failure must not fail this command: the activation itself
+        # already succeeded against the license server, and re-running it
+        # would consume another claim.
+        started, start_detail = license_watcher.start_service()
+        if not started:
+            notifier.warning(
+                _("License activated, but the '{unit}' service could not be started "
+                  "automatically ({detail}). Start it by hand: systemctl start {unit}.")
+                .format(unit=license_watcher.SERVICE_UNIT, detail=start_detail)
+            )
+
     severity, message = license_watcher.describe(result)
     getattr(notifier, severity)(message)
 

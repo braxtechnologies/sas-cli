@@ -11,6 +11,19 @@ from dataclasses import dataclass
 
 WATCHER_BINARY = "/usr/local/bin/license-checker"
 
+# The systemd unit installed by install-license-watcher. Enabled but not
+# started at install time (see that role's tasks/main.yml): on `init` a
+# reboot follows immediately, so it starts there; on the "activate later"
+# flow (`sas-cli license --action=activate` on an already-running
+# appliance) nothing else ever starts it. start_service() below closes that
+# gap for the latter path.
+SERVICE_UNIT = "sas-license-watcher"
+
+# Seconds. `systemctl start` on a simple-type unit returns once the process
+# has forked, not once it's done anything -- this is generous headroom for a
+# wedged systemd, not for the watcher's own startup work.
+SERVICE_START_TIMEOUT_SECONDS = 30
+
 # Seconds. Activation is one HTTPS request with the watcher's own retries around
 # it; a minute is generous. Without a timeout a wedged network turns `sas-cli
 # init` into a process that never returns and cannot be explained.
@@ -75,6 +88,37 @@ def activate(claim: str, domain: str, force: bool = False,
 
 def status(binary: str = WATCHER_BINARY) -> WatcherResult:
     return run_watcher(["status"], binary=binary)
+
+
+def start_service(unit: str = SERVICE_UNIT) -> tuple[bool, str]:
+    """Start the license watcher's systemd unit.
+
+    Call this only after a successful activation on a path with no reboot
+    coming (the `license` command's interactive/scripted use, not `init` --
+    see SERVICE_UNIT's comment). A failure to start must never be treated as
+    a failed activation: the activation itself already succeeded against the
+    license server, and re-running it would consume another claim. Callers
+    must report a False result to the operator (so the unit can be started
+    by hand) without aborting.
+    """
+    try:
+        completed = subprocess.run(
+            ["systemctl", "start", unit],
+            capture_output=True,
+            text=True,
+            timeout=SERVICE_START_TIMEOUT_SECONDS,
+            check=False,
+        )
+    except OSError as exc:
+        return False, str(exc)
+    except subprocess.TimeoutExpired:
+        return False, f"systemctl did not answer within {SERVICE_START_TIMEOUT_SECONDS}s"
+
+    if completed.returncode != 0:
+        detail = completed.stderr.strip() or f"systemctl exited {completed.returncode}"
+        return False, detail
+
+    return True, ""
 
 
 # The watcher's documented exit codes (sas-license-watcher main.py @ 3dc1b8b).

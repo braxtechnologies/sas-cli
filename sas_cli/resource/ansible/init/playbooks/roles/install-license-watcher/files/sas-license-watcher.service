@@ -13,12 +13,14 @@ RestartSec=30
 # this, Restart=always turns every unlicensed install into a restart every
 # thirty seconds, forever.
 #
-# Verified against sas_cli/lib/license_watcher.py: `license-checker activate`
-# does NOT start this unit -- it is a one-off subprocess invocation
-# (`license-checker activate <claim> <domain>`) run directly by sas-cli, not
-# a systemctl call. Nothing currently starts this unit after activation
-# except the next boot (it is enabled, see install-license-watcher's
-# tasks/main.yml) or an operator/`systemctl start` doing so explicitly.
+# `license-checker activate` itself does NOT start this unit -- it is a
+# one-off subprocess invocation run directly by sas-cli, not a systemctl
+# call. `sas-cli license --action=activate` DOES start it, but by issuing
+# its own `systemctl start` after a successful activation (see
+# license_watcher.start_service() in sas_cli/lib/license_watcher.py), not
+# via anything the binary does. `activate_during_init` (the `init`-time
+# activation prompt) deliberately does not start it either way, since
+# `init` reboots immediately afterwards and the enabled unit starts there.
 RestartPreventExitStatus=3
 
 # The binary owns its syslog identity: it calls syslog.openlog with exactly

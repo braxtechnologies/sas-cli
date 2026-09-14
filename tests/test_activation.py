@@ -167,6 +167,14 @@ class TestResolveClaim:
 
 
 class TestLicenseCommand:
+    @pytest.fixture(autouse=True)
+    def no_real_systemctl(self, mocker):
+        """Every test in this class that activates successfully would
+        otherwise reach license_watcher.start_service()'s real
+        `systemctl start` subprocess call. Default it to a clean success;
+        tests that care about start_service's own behaviour override this."""
+        return mocker.patch.object(lw, "start_service", return_value=(True, ""))
+
     def test_activate_takes_the_domain_from_config_not_the_operator(self, config, mocker):
         activate = mocker.patch.object(lw, "activate", return_value=lw.WatcherResult(0, "", ""))
         main.license(action=main.LicenseAction.activate, code="ABCD", key_file=None, force=False)
@@ -223,6 +231,39 @@ class TestLicenseCommand:
         main.license(action=main.LicenseAction.activate, code="ABCD", key_file=None, force=False)
         assert not activate.called
         assert error.called
+
+    def test_a_successful_activation_starts_the_watcher(self, config, mocker):
+        """install-license-watcher enables the unit but never starts it, and
+        this command's `activate later` path has no reboot coming to start
+        it for us -- see license_watcher.SERVICE_UNIT's comment."""
+        start_service = mocker.patch.object(lw, "start_service", return_value=(True, ""))
+        mocker.patch.object(lw, "activate", return_value=lw.WatcherResult(0, "", ""))
+        main.license(action=main.LicenseAction.activate, code="ABCD", key_file=None, force=False)
+        assert start_service.called
+
+    def test_a_failed_activation_does_not_attempt_to_start_anything(self, mocker, config):
+        start_service = mocker.patch.object(lw, "start_service")
+        mocker.patch.object(lw, "activate", return_value=lw.WatcherResult(8, "", "claim_not_found"))
+        mocker.patch.object(main.notifier, "error")
+        main.license(action=main.LicenseAction.activate, code="ABCD", key_file=None, force=False)
+        assert not start_service.called
+
+    def test_status_does_not_attempt_to_start_anything(self, mocker, config):
+        start_service = mocker.patch.object(lw, "start_service")
+        mocker.patch.object(lw, "status", return_value=lw.WatcherResult(0, "{}", ""))
+        main.license(action=main.LicenseAction.status, code=None, key_file=None, force=False)
+        assert not start_service.called
+
+    def test_a_failing_start_is_reported_but_does_not_raise(self, mocker, config):
+        """The activation itself already succeeded against the license
+        server; re-running it would consume another claim. A start failure
+        must be visible to the operator, not fatal to the command."""
+        mocker.patch.object(lw, "start_service", return_value=(False, "unit not found"))
+        mocker.patch.object(lw, "activate", return_value=lw.WatcherResult(0, "", ""))
+        warning = mocker.patch.object(main.notifier, "warning")
+        main.license(action=main.LicenseAction.activate, code="ABCD", key_file=None, force=False)  # must not raise
+        assert any("unit not found" in call.args[0] for call in warning.call_args_list)
+        assert any(lw.SERVICE_UNIT in call.args[0] for call in warning.call_args_list)
 
 
 class TestClaimSecrecy:
