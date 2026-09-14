@@ -13,6 +13,8 @@ configs:
     external: true
   new-backup-user.sh-{{ SAS_VERSION }}:
     external: true
+  license-init.sh-{{ SAS_VERSION }}:
+    external: true
   sas.environment-{{ SAS_VERSION }}:
     external: true
 
