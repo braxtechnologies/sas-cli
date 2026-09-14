@@ -1698,6 +1698,14 @@ def migrate(
 
     config.read(MAIN_CONFIG_FILE)
 
+    # Existing appliances never run `init` again, so this is the only place
+    # that ever generates the licence watcher's DB credentials for them.
+    # ensure_license_credentials() is idempotent (generates once, never
+    # rotates), so this is safe to call on every migrate run, not only the one
+    # that happens to install the watcher role.
+    ensure_license_credentials()
+    save_config(MAIN_CONFIG_FILE)
+
     sas_version = config["General"]["sas_version"]
 
     available_migrations = os.listdir(f"{MAIN_FOLDER}/migrate/")
@@ -1727,6 +1735,15 @@ def migrate(
     for section_name in config.sections():
         for name, value in config.items(section_name):
             playbook_vars[name.upper()] = value
+    # Same rename `init` applies (see ensure_license_credentials and its call
+    # in `init`): config stores this under `license_user_password`, which the
+    # loop above flattens to LICENSE_USER_PASSWORD -- not the LICENSE_USER /
+    # LICENSE_PASSWORD names the install-license-watcher role's template
+    # reads. LICENSE_SERVER_URL needs no such entry: it flattens automatically
+    # from config['General']['license_server_url'].
+    playbook_vars["LICENSE_USER"] = LICENSE_DB_USER
+    playbook_vars["MYSQL_DATABASE"] = SAS_DATABASE_NAME
+    playbook_vars["LICENSE_PASSWORD"] = config["Password"]["license_user_password"]
 
     for migration in available_migrations:
         action = RunMigrationAction(MAIN_FOLDER)
