@@ -16,6 +16,13 @@ WATCHER_BINARY = "/usr/local/bin/license-checker"
 # init` into a process that never returns and cannot be explained.
 TIMEOUT_SECONDS = 60
 
+# A sas-cli-side signal, not one of the watcher's own exit codes (see the
+# CH-3 contract: 0/1/2/5/6/7/8/9). A `subprocess.run(timeout=...)` expiry
+# kills the watcher wherever it had gotten to in its own exchange with the
+# licence server -- unlike exit 9, it does NOT mean the claim was never sent.
+# It must never be treated as, or reported as, exit 9's "safe to retry".
+TIMEOUT_OUTCOME_UNKNOWN = -1
+
 
 class WatcherNotInstalled(Exception):
     """The binary is absent. The deployment role did not run, or ran wrong."""
@@ -41,12 +48,19 @@ def run_watcher(args: list[str], binary: str = WATCHER_BINARY) -> WatcherResult:
             timeout=TIMEOUT_SECONDS,
             check=False,
         )
-    except FileNotFoundError as exc:
+    except OSError as exc:
+        # Covers a missing binary (FileNotFoundError) and one that exists but
+        # cannot be run (PermissionError, and friends) -- both mean the
+        # deployment role did not run, or ran wrong, and neither is an exit
+        # code the caller can interpret.
         raise WatcherNotInstalled(
-            f"{binary} is not installed on this appliance"
+            f"{binary} is not installed or not runnable on this appliance: {exc}"
         ) from exc
     except subprocess.TimeoutExpired:
-        return WatcherResult(9, "", f"{binary} did not answer within {TIMEOUT_SECONDS}s")
+        return WatcherResult(
+            TIMEOUT_OUTCOME_UNKNOWN, "",
+            f"{binary} did not answer within {TIMEOUT_SECONDS}s"
+        )
 
     return WatcherResult(completed.returncode, completed.stdout, completed.stderr)
 
@@ -79,6 +93,13 @@ _CODES: dict[int, tuple[str, str]] = {
     8: ("error", "The license server refused this activation."),
     9: ("error", "The license server could not be reached. Nothing was activated and "
                  "no claim was consumed, so it is safe to try again."),
+    TIMEOUT_OUTCOME_UNKNOWN: (
+        "error",
+        "sas-cli's own timeout elapsed while waiting for the watcher. The outcome is "
+        "unknown -- the claim may or may not already have been consumed by the license "
+        "server. Do not retry blindly; run `sas-cli license --action=status` to find "
+        "out what happened before doing anything else.",
+    ),
 }
 
 

@@ -60,6 +60,32 @@ class TestRunning:
             "SECRET-CLAIM-VALUE" in v for v in passed_env.values()
         )
 
+    def test_a_non_executable_binary_is_also_not_installed(self, tmp_path):
+        """FileNotFoundError is not the only way a broken deployment shows up.
+        A binary that exists but lacks +x is just as much 'the role ran
+        wrong', and just as unreadable as an exit code."""
+        fake = tmp_path / "license-checker"
+        fake.write_text("#!/bin/sh\nexit 0\n")
+        fake.chmod(0o644)
+        with pytest.raises(lw.WatcherNotInstalled):
+            lw.run_watcher(["status"], binary=str(fake))
+
+    def test_a_timeout_reports_unknown_outcome_not_safety(self, tmp_path, mocker):
+        """A `subprocess.run(timeout=...)` expiry kills the watcher wherever it
+        had gotten to in its own exchange with the licence server. The claim
+        is single-use, so this must never be told to the operator as exit
+        9's 'safe to try again' -- that can cost them their claim."""
+        fake = tmp_path / "license-checker"
+        fake.write_text("#!/bin/sh\nsleep 5\n")
+        fake.chmod(0o755)
+        mocker.patch.object(lw, "TIMEOUT_SECONDS", 0.2)
+        result = lw.run_watcher(["status"], binary=str(fake))
+        assert result.exit_code == lw.TIMEOUT_OUTCOME_UNKNOWN
+        severity, message = lw.describe(result)
+        assert severity == "error"
+        assert "safe to try again" not in message
+        assert "--action=status" in message
+
 
 class TestDescribe:
     @pytest.mark.parametrize("code,severity", [
