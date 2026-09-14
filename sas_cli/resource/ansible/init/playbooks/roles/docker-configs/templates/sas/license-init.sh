@@ -20,9 +20,8 @@ if [ -n "$LICENSE_PASSWORD_FILE" ] && [ -r "$LICENSE_PASSWORD_FILE" ]; then
   LICENSE_PASSWORD="$(cat "$LICENSE_PASSWORD_FILE")"
 fi
 
-mysql_note "Creating '$LICENSE_USER' user..."
-
 if [ -n "$LICENSE_USER" ] && [ -n "$LICENSE_PASSWORD" ] && [ -n "$MYSQL_DATABASE" ]; then
+  mysql_note "Creating '$LICENSE_USER' user..."
   docker_process_sql --database="$MYSQL_DATABASE" <<SQL
 CREATE USER IF NOT EXISTS '${LICENSE_USER}'@'%' IDENTIFIED BY '${LICENSE_PASSWORD}';
 
