@@ -85,6 +85,11 @@ _CODES: dict[int, tuple[str, str]] = {
     1: ("error", "The watcher has no usable configuration at /etc/sas/watcher.conf. "
                  "This appliance was not fully deployed; re-run the installation."),
     2: ("error", "sas-cli invoked the watcher incorrectly. This is a defect in sas-cli."),
+    3: ("warning", "This appliance is not activated yet. Run `sas-cli license "
+                   "--action=activate` to supply a license."),
+    4: ("error", "The watcher's entitlement cache is unreadable. This appliance was "
+                 "activated but its local state is corrupt or missing permissions; "
+                 "re-activate with --force or restore /var/lib/sas from backup."),
     5: ("warning", "This appliance is already activated. Re-activating replaces the "
                    "existing binding; pass --force if that is what you want."),
     6: ("error", "The first entitlement token was refused. This is a trust-anchor or "

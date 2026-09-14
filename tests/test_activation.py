@@ -92,11 +92,21 @@ class TestRunning:
 
 class TestDescribe:
     @pytest.mark.parametrize("code,severity", [
-        (0, "info"), (1, "error"), (2, "error"), (5, "warning"),
-        (6, "error"), (7, "error"), (8, "error"), (9, "error"),
+        (0, "info"), (1, "error"), (2, "error"), (3, "warning"), (4, "error"),
+        (5, "warning"), (6, "error"), (7, "error"), (8, "error"), (9, "error"),
     ])
     def test_every_contracted_code_has_a_severity(self, code, severity):
         assert lw.describe(lw.WatcherResult(code, "", ""))[0] == severity
+
+    def test_no_instance_credential_names_the_activate_action(self):
+        """Exit 3: not activated yet is an ordinary state, not a crash --
+        tell the operator exactly what fixes it."""
+        _, message = lw.describe(lw.WatcherResult(3, "", ""))
+        assert "--action=activate" in message
+
+    def test_an_unreadable_entitlement_cache_is_reported(self):
+        _, message = lw.describe(lw.WatcherResult(4, "", ""))
+        assert "entitlement cache" in message
 
     def test_an_uncontracted_code_is_an_error_not_a_crash(self):
         """A watcher newer than this CLI can exit with a code this table has
