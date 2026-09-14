@@ -9,9 +9,21 @@
 # The user gets EXECUTE on exactly these three procedures and no table
 # privileges at all. That is what makes the watcher's "no own SQL" rule
 # structural rather than a convention it could quietly break.
-set -e
+#
+# The mariadb entrypoint SOURCES this file (like its sibling new-backup-user.sh)
+# rather than executing it -- hence no `set -e` here, which would otherwise leak
+# into the entrypoint's own shell and abort the rest of initialisation on any
+# later unrelated non-zero return, and hence mysql_note/docker_process_sql,
+# which are entrypoint functions this file does not define.
 
-mysql -u root -p"$(cat "$MYSQL_ROOT_PASSWORD_FILE")" "$MYSQL_DATABASE" <<SQL
+if [ -n "$LICENSE_PASSWORD_FILE" ] && [ -r "$LICENSE_PASSWORD_FILE" ]; then
+  LICENSE_PASSWORD="$(cat "$LICENSE_PASSWORD_FILE")"
+fi
+
+mysql_note "Creating '$LICENSE_USER' user..."
+
+if [ -n "$LICENSE_USER" ] && [ -n "$LICENSE_PASSWORD" ] && [ -n "$MYSQL_DATABASE" ]; then
+  docker_process_sql --database="$MYSQL_DATABASE" <<SQL
 CREATE USER IF NOT EXISTS '${LICENSE_USER}'@'%' IDENTIFIED BY '${LICENSE_PASSWORD}';
 
 DROP PROCEDURE IF EXISTS get_usage_snapshot;
@@ -85,3 +97,6 @@ GRANT EXECUTE ON PROCEDURE \`${MYSQL_DATABASE}\`.update_license TO '${LICENSE_US
 GRANT EXECUTE ON PROCEDURE \`${MYSQL_DATABASE}\`.set_license_identity TO '${LICENSE_USER}'@'%';
 FLUSH PRIVILEGES;
 SQL
+else
+  mysql_note "You do not set LICENSE_USER and LICENSE_PASSWORD_FILE for your deployment."
+fi
