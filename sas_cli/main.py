@@ -62,6 +62,7 @@ from sas_cli.lib.docker_cli import Docker, get_registry_password
 from sas_cli.lib.sas_information import (license_table, startup_table)
 from sas_cli.lib.notifier import Notifier
 from sas_cli.lib.portainer import Portainer
+from sas_cli.lib import license_watcher
 
 notifier = Notifier()
 
@@ -116,6 +117,11 @@ class SslAction(str, Enum):
     renew = "renew"
     status = "status"
     generate = "generate"
+
+
+class LicenseAction(str, Enum):
+    activate = "activate"
+    status = "status"
 
 
 def verification_for_an_upgrade():
@@ -299,6 +305,27 @@ def get_public_ip(domain_name) -> str:
         pass
 
     return public_ip
+
+
+def resolve_claim(code: str | None, key_file: str | None) -> str:
+    """The claim, from a flag or a prompt. Never stored, never logged.
+
+    One value goes to the watcher whichever form it arrived in: the watcher's
+    `activate` takes a code or a path in the same positional slot and tells them
+    apart by shape (a compact JWS is a key file, anything else is a code).
+    """
+    if code and key_file:
+        raise typer.BadParameter(
+            _("Use either --code or --key-file, not both.")
+        )
+    if code:
+        return code
+    if key_file:
+        return key_file
+    return typer.prompt(
+        _("SAS License code or path to a .key file"),
+        hide_input=True,
+    )
 
 
 @sas.command()
@@ -1128,6 +1155,60 @@ def ssl(
         notifier.info(_("Success"))
     else:
         notifier.error(_("Error"))
+
+
+@sas.command()
+def license(
+        action: Annotated[
+            LicenseAction,
+            typer.Option(
+                case_sensitive=False,
+                help=_("Activate this appliance's license, or show its current state."),
+            ),
+        ],
+        code: Annotated[
+            str | None,
+            typer.Option(help=_("License code. Prompted for if neither option is given.")),
+        ] = None,
+        key_file: Annotated[
+            str | None,
+            typer.Option(help=_("Path to a .key license file on this host.")),
+        ] = None,
+        force: Annotated[
+            bool,
+            typer.Option(help=_("Replace an existing activation.")),
+        ] = False,
+):
+    """
+    Activate this appliance against the license server, or report its state.
+
+    Activation is performed by the license watcher, which holds this instance's
+    key; sas-cli collects the claim and reports the outcome. The domain is taken
+    from this appliance's configuration and is never typed.
+    """
+    verification_for_an_upgrade()
+
+    try:
+        match action:
+            case LicenseAction.status:
+                result = license_watcher.status()
+            case _:
+                claim = resolve_claim(code, key_file)
+                result = license_watcher.activate(
+                    claim, config["General"]["domain"], force=force
+                )
+    except license_watcher.WatcherNotInstalled as exc:
+        notifier.error(
+            _("The license watcher is not installed on this appliance ({detail}).")
+            .format(detail=exc)
+        )
+        return
+
+    if result.stdout:
+        console.print(result.stdout, markup=False, highlight=False)
+
+    severity, message = license_watcher.describe(result)
+    getattr(notifier, severity)(message)
 
 
 @sas.command()

@@ -4,10 +4,13 @@ sas-cli never speaks CH-3. It runs /usr/local/bin/license-checker and reports
 what came back, so the whole of this module's job is: build an argument list,
 run it, and turn an exit code into something an operator can act on.
 """
+import configparser
 import subprocess
 
 import pytest
+import typer
 
+from sas_cli import main
 from sas_cli.lib import license_watcher as lw
 
 
@@ -114,3 +117,93 @@ class TestDescribe:
     def test_already_activated_names_the_flag_that_would_proceed(self):
         _, message = lw.describe(lw.WatcherResult(5, "", ""))
         assert "--force" in message
+
+
+@pytest.fixture
+def config(monkeypatch):
+    parser = configparser.ConfigParser()
+    parser.read_dict({"General": {"domain": "mdm.example.com"}})
+    monkeypatch.setattr(main, "config", parser)
+    monkeypatch.setattr(main, "verification_for_an_upgrade", lambda: None)
+    return parser
+
+
+class TestResolveClaim:
+    def test_code_is_used_as_given(self):
+        assert main.resolve_claim("ABCD-1234", None) == "ABCD-1234"
+
+    def test_key_file_path_is_used_as_given(self):
+        assert main.resolve_claim(None, "/tmp/license.key") == "/tmp/license.key"
+
+    def test_both_is_a_usage_error(self):
+        with pytest.raises(typer.BadParameter):
+            main.resolve_claim("ABCD-1234", "/tmp/license.key")
+
+    def test_neither_prompts_with_hidden_input(self, mocker):
+        """An unredeemed claim is a bearer secret, like the Subscription Key
+        prompt at main.py:410."""
+        prompt = mocker.patch.object(main.typer, "prompt", return_value="TYPED-CODE")
+        assert main.resolve_claim(None, None) == "TYPED-CODE"
+        assert prompt.call_args.kwargs["hide_input"] is True
+
+
+class TestLicenseCommand:
+    def test_activate_takes_the_domain_from_config_not_the_operator(self, config, mocker):
+        activate = mocker.patch.object(lw, "activate", return_value=lw.WatcherResult(0, "", ""))
+        main.license(action=main.LicenseAction.activate, code="ABCD", key_file=None, force=False)
+        assert activate.call_args.args[1] == "mdm.example.com"
+
+    def test_success_prints_the_watcher_stdout_verbatim(self, config, mocker, capsys):
+        """The pending_verification challenge is a DNS TXT value. Reformatting
+        it is how it acquires a stray space and stops matching."""
+        challenge = "_ls-challenge.mdm.example.com TXT abc123=="
+        mocker.patch.object(lw, "activate",
+                            return_value=lw.WatcherResult(0, challenge, ""))
+        main.license(action=main.LicenseAction.activate, code="ABCD", key_file=None, force=False)
+        assert challenge in capsys.readouterr().out
+
+    def test_a_refusal_is_reported_at_its_severity(self, config, mocker):
+        error = mocker.patch.object(main.notifier, "error")
+        mocker.patch.object(lw, "activate", return_value=lw.WatcherResult(8, "", "claim_not_found"))
+        main.license(action=main.LicenseAction.activate, code="ABCD", key_file=None, force=False)
+        assert error.called
+        assert "claim_not_found" in error.call_args.args[0]
+
+    def test_already_activated_warns_rather_than_errors(self, config, mocker):
+        warning = mocker.patch.object(main.notifier, "warning")
+        mocker.patch.object(lw, "activate", return_value=lw.WatcherResult(5, "", ""))
+        main.license(action=main.LicenseAction.activate, code="ABCD", key_file=None, force=False)
+        assert warning.called
+
+    def test_a_missing_binary_says_so_plainly(self, config, mocker):
+        error = mocker.patch.object(main.notifier, "error")
+        mocker.patch.object(lw, "activate", side_effect=lw.WatcherNotInstalled("absent"))
+        main.license(action=main.LicenseAction.activate, code="ABCD", key_file=None, force=False)
+        assert error.called
+
+    def test_status_prints_the_watcher_json(self, config, mocker, capsys):
+        mocker.patch.object(lw, "status",
+                            return_value=lw.WatcherResult(0, '{"never_activated": true}', ""))
+        main.license(action=main.LicenseAction.status, code=None, key_file=None, force=False)
+        assert "never_activated" in capsys.readouterr().out
+
+
+class TestClaimSecrecy:
+    def test_the_claim_reaches_no_notifier_call(self, config, mocker):
+        """The one test in this file that protects a secret rather than a
+        behaviour. A claim in a log line is a claim in a support bundle."""
+        claim = "SECRET-CLAIM-VALUE"
+        mocker.patch.object(lw, "activate", return_value=lw.WatcherResult(8, "", "claim_not_found"))
+        calls = []
+        for level in ("info", "warning", "error"):
+            mocker.patch.object(main.notifier, level,
+                                side_effect=lambda m, _c=calls: _c.append(m))
+        main.license(action=main.LicenseAction.activate, code=claim, key_file=None, force=False)
+        assert not any(claim in message for message in calls)
+
+    def test_the_claim_is_never_written_to_the_config(self, config, mocker):
+        mocker.patch.object(lw, "activate", return_value=lw.WatcherResult(0, "", ""))
+        main.license(action=main.LicenseAction.activate, code="SECRET-CLAIM-VALUE",
+                     key_file=None, force=False)
+        rendered = {s: dict(config[s]) for s in config.sections()}
+        assert "SECRET-CLAIM-VALUE" not in str(rendered)
