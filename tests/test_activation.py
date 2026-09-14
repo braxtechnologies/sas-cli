@@ -320,3 +320,21 @@ class TestInitActivation:
                                 side_effect=lambda m, _c=calls: _c.append(m))
         main.activate_during_init("mdm.example.com")
         assert not any(claim in message for message in calls)
+
+
+class TestLicenseCredentials:
+    def test_init_generates_a_licence_password(self, monkeypatch):
+        parser = configparser.ConfigParser()
+        parser.read_dict({"Password": {}})
+        monkeypatch.setattr(main, "config", parser)
+        main.ensure_license_credentials()
+        assert len(parser["Password"]["license_user_password"]) == 24
+
+    def test_an_existing_password_is_not_rotated(self, monkeypatch):
+        """Rotating it on re-run would leave /etc/sas/mysql.password and the
+        database user disagreeing, and the watcher unable to read seats."""
+        parser = configparser.ConfigParser()
+        parser.read_dict({"Password": {"license_user_password": "already-set"}})
+        monkeypatch.setattr(main, "config", parser)
+        main.ensure_license_credentials()
+        assert parser["Password"]["license_user_password"] == "already-set"

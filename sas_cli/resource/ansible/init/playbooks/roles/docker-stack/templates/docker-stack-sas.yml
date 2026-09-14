@@ -31,6 +31,8 @@ secrets:
     external: true
   master-password-{{ SECRET_VERSION }}:
     external: true
+  license-password-{{ SECRET_VERSION }}:
+    external: true
 
 services:
   storage:
@@ -93,9 +95,18 @@ services:
     image: mariadb:12.2.2
     networks:
       - secure-admin-network
+    ports:
+      # LONG FORM ONLY. A short-form "127.0.0.1:3306:3306" is published through
+      # the swarm ingress mesh, which ignores the bind address and exposes the
+      # port on every interface -- silently, and the opposite of the intent.
+      - target: 3306
+        published: 3306
+        protocol: tcp
+        mode: host
     secrets:
       - root-password-{{ SECRET_VERSION }}
       - user-password-{{ SECRET_VERSION }}
+      - license-password-{{ SECRET_VERSION }}
     configs:
       - source: mysql-sas.cnf-{{ SAS_VERSION }}
         target: /etc/mysql/conf.d/docker.cnf
@@ -103,12 +114,13 @@ services:
         target: /docker-entrypoint-initdb.d/new-backup-user.sh
       - source: license-init.sh-{{ SAS_VERSION }}
         target: /docker-entrypoint-initdb.d/license-init.sh
-        mode: 0755
     environment:
       - MYSQL_ROOT_PASSWORD_FILE=/run/secrets/root-password-{{ SECRET_VERSION }}
       - MYSQL_USER=sas_user_UzQj
       - MYSQL_DATABASE=sas_db_jWA3
       - MYSQL_PASSWORD_FILE=/run/secrets/user-password-{{ SECRET_VERSION }}
+      - LICENSE_USER=sas_license
+      - LICENSE_PASSWORD_FILE=/run/secrets/license-password-{{ SECRET_VERSION }}
     volumes:
       - type: bind
         source: /opt/sas/sas/mysql/
@@ -406,8 +418,13 @@ services:
       - type: bind
         source: /opt/sas/updater
         target: /release/process
+      - type: bind
+        source: /opt/sas/socket
+        target: /opt/sas/socket
       - coredumps_vol:/var/log/apache2/dump
       - /var/run/docker.sock:/var/run/docker.sock
+    group_add:
+      - "{{ SAS_GID }}"
     deploy:
       replicas: 1
       mode: replicated
@@ -480,8 +497,13 @@ services:
       - type: bind
         source: /opt/sas/sas/keys/master/
         target: /opt/sas/pgp/master/
+      - type: bind
+        source: /opt/sas/socket
+        target: /opt/sas/socket
       - coredumps_vol:/var/log/apache2/dump
       - /var/run/docker.sock:/var/run/docker.sock
+    group_add:
+      - "{{ SAS_GID }}"
     deploy:
       replicas: 1
       mode: replicated

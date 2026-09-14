@@ -307,6 +307,28 @@ def get_public_ip(domain_name) -> str:
     return public_ip
 
 
+LICENSE_DB_USER = "sas_license"
+
+
+def ensure_license_credentials() -> None:
+    """Generate the licence database password once, and never rotate it.
+
+    Rotating on a re-run would leave /etc/sas/mysql.password and the database
+    user disagreeing, and the watcher reading no seats at all — which the design
+    turns into a gap rather than a zero, so it would fail quietly.
+    """
+    if not config.has_section("Password"):
+        config.add_section("Password")
+    if not config.get("Password", "license_user_password", fallback=""):
+        # is_strong=False deliberately: this value is interpolated into
+        # `IDENTIFIED BY '...'` in license-init.sh, and the strong alphabet adds
+        # `#`, `@` and `-`. None of those break single-quoted SQL today, but the
+        # moment anyone adds a quote to that alphabet this becomes an injection
+        # into the appliance's own database bootstrap. Alphanumeric, 24
+        # characters, ~143 bits — there is nothing to buy here.
+        config["Password"]["license_user_password"] = get_random_password(24)
+
+
 def resolve_claim(code: str | None, key_file: str | None) -> str:
     """The claim, from a flag or a prompt. Never stored, never logged.
 
@@ -572,6 +594,7 @@ def init():
     config["Password"]["mysql_root_password"] = get_random_password(24)
     config["Password"]["sas_instance_encryption_key"] = get_random_password(24)
     config["Password"]["mysql_user_password"] = get_random_password(24)
+    ensure_license_credentials()
 
     try:
         config.add_section('Additional')
@@ -590,6 +613,14 @@ def init():
         for section_name in config.sections()
         for name, value in config.items(section_name)
     }
+    # Renamed rather than left to auto-flatten: config stores this under
+    # `license_user_password` (see ensure_license_credentials's docstring for
+    # why), which would flatten to LICENSE_USER_PASSWORD -- not the LICENSE_USER
+    # / LICENSE_PASSWORD names the docker-secrets and docker-stack templates
+    # read. LICENSE_SERVER_URL needs no such entry: it flattens automatically
+    # from config['General']['license_server_url'].
+    env_dict["LICENSE_USER"] = LICENSE_DB_USER
+    env_dict["LICENSE_PASSWORD"] = config["Password"]["license_user_password"]
     with open(f"{MAIN_FOLDER}/init/playbooks/vars/main.yml", "w") as env_file:
         yaml.safe_dump(
             env_dict,
