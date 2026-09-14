@@ -150,6 +150,10 @@ def get_public_registry_project() -> str:
 def is_licensed() -> bool:
     """True when this instance was deployed with a Subscription Key.
 
+    NOT product entitlement, despite the name. This is about the Docker registry
+    and which image project this appliance may pull from. Product licensing lives
+    in the license watcher and is reached through `sas-cli license`.
+
     The stored registry user is the marker: `init` only writes it when a key was
     supplied, and it is what grants access to the private image project.
     """

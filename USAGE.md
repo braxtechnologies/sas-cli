@@ -200,6 +200,31 @@ $ sas-cli version [OPTIONS]
 
 * `--help`: Show this message and exit.
 
+## `sas-cli license`
+
+Activate this appliance against the license server, or report its state.
+
+**Usage**:
+
+```console
+$ sas-cli license --action=activate --code ABCD-1234-EFGH-5678-JKMC
+$ sas-cli license --action=activate --key-file /tmp/license.key
+$ sas-cli license --action=activate            # prompts, input hidden
+$ sas-cli license --action=status
+```
+
+**Options**:
+
+* `--action [activate|status]`: Activate this appliance's license, or show its current state.  [required]
+* `--code TEXT`: License code. Prompted for if neither `--code` nor `--key-file` is given.
+* `--key-file PATH`: Path to a `.key` license file on this host.
+* `--force`: Replace an existing activation, which re-binds the licence to this instance and ends the previous binding.
+* `--help`: Show this message and exit.
+
+The domain is taken from this appliance's configuration; it is never typed.
+
+Activation is performed by the license watcher, which holds this appliance's instance key. On failure, the outcome depends on how the connection failed. If the watcher reports that the license server could not be reached, nothing was activated and no claim was consumed — retrying is safe. If sas-cli's own timeout elapsed instead, the watcher was stopped mid-exchange and the outcome is unknown: the claim may or may not have been consumed. In that case, do not retry blindly. Run `sas-cli license --action=status` first to determine what actually happened.
+
 ## `sas-cli migrate` *(hidden)*
 
 Run migrations for SAS version. Hidden from `--help` because it is usually invoked automatically by `init` when an upgrade is detected. Pass `--external` to apply a migration folder delivered out-of-band by support.
