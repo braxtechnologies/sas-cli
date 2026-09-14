@@ -267,8 +267,13 @@ class TestInitActivation:
                    for call in warning.call_args_list)
         assert not any("sas-cli license" in call.args[0]
                        for call in warning.call_args_list)
+        # describe() returns "error" severity here, but activate_during_init
+        # must never call notifier.error() (it aborts). The message is
+        # reported at warning level instead.
         severity, message = lw.describe(lw.WatcherResult(9, "", "unreachable"))
-        assert any(message in call.args[0] for call in error.call_args_list)
+        assert severity == "error"
+        assert not error.called
+        assert any(message in call.args[0] for call in warning.call_args_list)
 
     def test_a_timeout_is_not_told_to_retry(self, mocker):
         """describe() deliberately tells the operator not to retry blindly on
@@ -281,7 +286,9 @@ class TestInitActivation:
         error = mocker.patch.object(main.notifier, "error")
         main.activate_during_init("mdm.example.com")
         assert not any("Retry activation" in call.args[0] for call in warning.call_args_list)
-        assert any("Do not retry blindly" in call.args[0] for call in error.call_args_list)
+        # Routed through warning, not error, so init never aborts on this.
+        assert not error.called
+        assert any("Do not retry blindly" in call.args[0] for call in warning.call_args_list)
 
     def test_an_aborted_prompt_is_treated_as_no_licence_supplied(self, mocker):
         """On an unattended install (stdin closed/redirected from /dev/null),
@@ -309,6 +316,19 @@ class TestInitActivation:
         mocker.patch.object(lw, "activate", side_effect=lw.WatcherNotInstalled("absent"))
         mocker.patch.object(main.notifier, "error")
         main.activate_during_init("mdm.example.com")  # must not raise
+
+    def test_a_failing_result_does_not_abort_with_a_real_notifier(self, mocker):
+        """The regression this fix targets: every other test in this class
+        mocks main.notifier.error, so it can never raise typer.Abort even if
+        the code under test calls it. Exercise the real Notifier so a
+        reintroduced notifier.error() call on this path is actually caught."""
+        from sas_cli.lib.notifier import Notifier
+        real_notifier = Notifier(need_to_print=False)
+        mocker.patch.object(main, "notifier", real_notifier)
+        mocker.patch.object(main.typer, "prompt", return_value="ABCD")
+        mocker.patch.object(lw, "activate", return_value=lw.WatcherResult(9, "", "unreachable"))
+        main.activate_during_init("mdm.example.com")  # must not raise typer.Abort
+        assert real_notifier.abort is False
 
     def test_the_claim_typed_at_init_reaches_no_notifier_call(self, mocker):
         claim = "SECRET-CLAIM-VALUE"

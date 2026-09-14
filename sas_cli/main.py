@@ -393,10 +393,19 @@ def activate_during_init(domain: str) -> None:
         )
         return
 
+    # Note: unlike the `license` command below, nothing here ever calls
+    # notifier.error(). Notifier.error() sets abort and notify() then raises
+    # typer.Abort(), which would propagate out of activate_during_init(), out
+    # of init(), and exit the whole install — skipping the success message,
+    # the reboot confirmation and the reboot itself for a deployment that
+    # otherwise fully succeeded. A failed activation must never fail init
+    # (spec: 2026-09-14 activation design, §3). Report failures at warning
+    # level instead, which does not abort. Do not "fix" this back to
+    # notifier.error() — that is the bug this comment exists to prevent.
     try:
         result = license_watcher.activate(claim, domain)
     except license_watcher.WatcherNotInstalled as exc:
-        notifier.error(
+        notifier.warning(
             _("The license watcher is not installed ({detail}); nothing was activated.")
             .format(detail=exc)
         )
@@ -406,7 +415,10 @@ def activate_during_init(domain: str) -> None:
         console.print(result.stdout, markup=False, highlight=False)
 
     severity, message = license_watcher.describe(result)
-    getattr(notifier, severity)(message)
+    if severity == "error":
+        notifier.warning(message)
+    else:
+        getattr(notifier, severity)(message)
 
     if not result.ok:
         notifier.warning(_("The installation itself succeeded."))
