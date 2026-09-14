@@ -252,13 +252,57 @@ class TestInitActivation:
         mocker.patch.object(main.notifier, "error")
         main.activate_during_init("mdm.example.com")  # must not raise
 
-    def test_a_failed_activation_names_the_command_to_retry_with(self, mocker):
+    def test_a_failed_activation_reassures_and_defers_the_next_step_to_describe(self, mocker):
+        """The specific next step lives in describe()'s message, printed just
+        before this. Duplicating exit-code knowledge here previously told the
+        operator to retry unconditionally -- wrong for codes describe() gives
+        a different instruction for (5: needs --force, timeout: do not retry
+        blindly)."""
         mocker.patch.object(main.typer, "prompt", return_value="ABCD")
         mocker.patch.object(lw, "activate", return_value=lw.WatcherResult(9, "", "unreachable"))
         warning = mocker.patch.object(main.notifier, "warning")
-        mocker.patch.object(main.notifier, "error")
+        error = mocker.patch.object(main.notifier, "error")
         main.activate_during_init("mdm.example.com")
-        assert any("sas-cli license" in call.args[0] for call in warning.call_args_list)
+        assert any("installation itself succeeded" in call.args[0]
+                   for call in warning.call_args_list)
+        assert not any("sas-cli license" in call.args[0]
+                       for call in warning.call_args_list)
+        severity, message = lw.describe(lw.WatcherResult(9, "", "unreachable"))
+        assert any(message in call.args[0] for call in error.call_args_list)
+
+    def test_a_timeout_is_not_told_to_retry(self, mocker):
+        """describe() deliberately tells the operator not to retry blindly on
+        a timeout. The generic retry line this function used to append would
+        have contradicted that."""
+        mocker.patch.object(main.typer, "prompt", return_value="ABCD")
+        mocker.patch.object(lw, "activate",
+                            return_value=lw.WatcherResult(lw.TIMEOUT_OUTCOME_UNKNOWN, "", ""))
+        warning = mocker.patch.object(main.notifier, "warning")
+        error = mocker.patch.object(main.notifier, "error")
+        main.activate_during_init("mdm.example.com")
+        assert not any("Retry activation" in call.args[0] for call in warning.call_args_list)
+        assert any("Do not retry blindly" in call.args[0] for call in error.call_args_list)
+
+    def test_an_aborted_prompt_is_treated_as_no_licence_supplied(self, mocker):
+        """On an unattended install (stdin closed/redirected from /dev/null),
+        typer.prompt raises typer.Abort on EOF/^C. init has already succeeded
+        by this point; letting Abort propagate would skip the success
+        message and the reboot entirely for a deployment that fully
+        succeeded."""
+        mocker.patch.object(main.typer, "prompt", side_effect=typer.Abort)
+        activate = mocker.patch.object(lw, "activate")
+        info = mocker.patch.object(main.notifier, "info")
+        main.activate_during_init("mdm.example.com")  # must not raise
+        assert not activate.called
+        assert info.called
+
+    def test_an_eof_on_the_prompt_is_also_treated_as_no_licence_supplied(self, mocker):
+        mocker.patch.object(main.typer, "prompt", side_effect=EOFError)
+        activate = mocker.patch.object(lw, "activate")
+        info = mocker.patch.object(main.notifier, "info")
+        main.activate_during_init("mdm.example.com")  # must not raise
+        assert not activate.called
+        assert info.called
 
     def test_a_missing_binary_does_not_stop_the_install_either(self, mocker):
         mocker.patch.object(main.typer, "prompt", return_value="ABCD")

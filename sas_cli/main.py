@@ -335,12 +335,23 @@ def activate_during_init(domain: str) -> None:
     half-fails on it leaves an appliance in a state nobody can describe, whereas
     one that completes and asks for a second command is ordinary operations.
     """
-    claim = typer.prompt(
-        _("SAS License code or .key path (empty = activate later)"),
-        default="",
-        show_default=False,
-        hide_input=True,
-    )
+    # init has already succeeded by this point: there is nothing left to abort.
+    # On an unattended install (stdin closed or redirected from /dev/null, the
+    # normal case for provisioning automation) typer.prompt turns EOF/^C into
+    # typer.Abort. Letting that propagate would skip the success message, the
+    # reboot confirmation and the reboot itself for a deployment that fully
+    # succeeded — worse than just treating a non-interactive run as "no
+    # licence supplied". The reboot confirmation right after this call gives
+    # an interactive operator their own chance to decline anyway.
+    try:
+        claim = typer.prompt(
+            _("SAS License code or .key path (empty = activate later)"),
+            default="",
+            show_default=False,
+            hide_input=True,
+        )
+    except (typer.Abort, EOFError):
+        claim = ""
 
     if claim == "":
         notifier.info(
@@ -365,10 +376,7 @@ def activate_during_init(domain: str) -> None:
     getattr(notifier, severity)(message)
 
     if not result.ok:
-        notifier.warning(
-            _("The installation itself succeeded. Retry activation with: "
-              "sas-cli license --action=activate")
-        )
+        notifier.warning(_("The installation itself succeeded."))
 
 
 @sas.command()
