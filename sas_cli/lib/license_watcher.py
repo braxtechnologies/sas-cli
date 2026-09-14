@@ -1,0 +1,97 @@
+"""Drive the licence watcher binary.
+
+sas-cli never speaks CH-3 (see the design doc §2): redeeming a claim needs the
+instance private key, the watcher holds it for the life of the appliance, and a
+second component that could mint an instance identity is a second component that
+could leak one. So this module builds an argument list, runs one child process,
+and turns its exit code into something an operator can act on.
+"""
+import subprocess
+from dataclasses import dataclass
+
+WATCHER_BINARY = "/usr/local/bin/license-checker"
+
+# Seconds. Activation is one HTTPS request with the watcher's own retries around
+# it; a minute is generous. Without a timeout a wedged network turns `sas-cli
+# init` into a process that never returns and cannot be explained.
+TIMEOUT_SECONDS = 60
+
+
+class WatcherNotInstalled(Exception):
+    """The binary is absent. The deployment role did not run, or ran wrong."""
+
+
+@dataclass(frozen=True)
+class WatcherResult:
+    exit_code: int
+    stdout: str
+    stderr: str
+
+    @property
+    def ok(self) -> bool:
+        return self.exit_code == 0
+
+
+def run_watcher(args: list[str], binary: str = WATCHER_BINARY) -> WatcherResult:
+    try:
+        completed = subprocess.run(
+            [binary, *args],
+            capture_output=True,
+            text=True,
+            timeout=TIMEOUT_SECONDS,
+            check=False,
+        )
+    except FileNotFoundError as exc:
+        raise WatcherNotInstalled(
+            f"{binary} is not installed on this appliance"
+        ) from exc
+    except subprocess.TimeoutExpired:
+        return WatcherResult(9, "", f"{binary} did not answer within {TIMEOUT_SECONDS}s")
+
+    return WatcherResult(completed.returncode, completed.stdout, completed.stderr)
+
+
+def activate(claim: str, domain: str, force: bool = False,
+             binary: str = WATCHER_BINARY) -> WatcherResult:
+    args = ["activate", claim, domain]
+    if force:
+        args.append("--force")
+    return run_watcher(args, binary=binary)
+
+
+def status(binary: str = WATCHER_BINARY) -> WatcherResult:
+    return run_watcher(["status"], binary=binary)
+
+
+# The watcher's documented exit codes (sas-license-watcher main.py @ 3dc1b8b).
+# Severity picks the notifier method; the message says what to do next, because
+# an exit code an operator cannot act on is a number on a screen.
+_CODES: dict[int, tuple[str, str]] = {
+    0: ("info", "License activated."),
+    1: ("error", "The watcher has no usable configuration at /etc/sas/watcher.conf. "
+                 "This appliance was not fully deployed; re-run the installation."),
+    2: ("error", "sas-cli invoked the watcher incorrectly. This is a defect in sas-cli."),
+    5: ("warning", "This appliance is already activated. Re-activating replaces the "
+                   "existing binding; pass --force if that is what you want."),
+    6: ("error", "The first entitlement token was refused. This is a trust-anchor or "
+                 "clock problem on this appliance, not a problem with the license."),
+    7: ("error", "The license claim cannot be used by this appliance."),
+    8: ("error", "The license server refused this activation."),
+    9: ("error", "The license server could not be reached. Nothing was activated and "
+                 "no claim was consumed, so it is safe to try again."),
+}
+
+
+def describe(result: WatcherResult) -> tuple[str, str]:
+    severity, message = _CODES.get(
+        result.exit_code,
+        ("error", f"The watcher exited with an unrecognised code {result.exit_code}. "
+                  f"This sas-cli is likely older than the watcher installed here."),
+    )
+    # The watcher's own stderr carries the facts a support ticket is answered
+    # from -- the machine code and the request_id on exit 8, the claim's specific
+    # complaint on 7. Summarising them away loses the only identifying detail.
+    detail = result.stderr.strip()
+    if detail and not result.ok:
+        message = f"{message}\n{detail}"
+    return severity, message
