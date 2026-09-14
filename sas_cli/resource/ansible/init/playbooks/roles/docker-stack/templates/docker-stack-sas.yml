@@ -99,10 +99,19 @@ services:
       # LONG FORM ONLY. A short-form "127.0.0.1:3306:3306" is published through
       # the swarm ingress mesh, which ignores the bind address and exposes the
       # port on every interface -- silently, and the opposite of the intent.
+      #
+      # host_ip MUST be set for the bind to be localhost-only: with
+      # mode: host and no host_ip, Docker binds all interfaces, which on a
+      # public-IP appliance makes the database reachable from the internet.
+      # host_ip support under mode: host is version-dependent in Docker/
+      # Swarm -- this MUST be verified on a real swarm after deploy with
+      # `ss -lntp` (look for 127.0.0.1:3306, not 0.0.0.0:3306 or :::3306).
+      # If it still binds 0.0.0.0, the port has to be closed at the firewall.
       - target: 3306
         published: 3306
         protocol: tcp
         mode: host
+        host_ip: 127.0.0.1
     secrets:
       - root-password-{{ SECRET_VERSION }}
       - user-password-{{ SECRET_VERSION }}
