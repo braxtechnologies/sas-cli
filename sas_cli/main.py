@@ -77,6 +77,10 @@ SAS_CONFIG = "/etc/sas/sas-cli.conf"
 APP_NAME = "sas-cli"
 # Fallback for instances whose /etc/sas/sas-cli.conf predates registry_project_public.
 DEFAULT_PUBLIC_REGISTRY_PROJECT = "sas-public"
+
+# Matches sas_cli/resource/sas-cli.conf's [General] license_server_url. Used
+# as the migrate-path fallback below -- see that call site's comment.
+DEFAULT_LICENSE_SERVER_URL = "https://ls.example"
 SAS_RESTORE_FOLDER = "/opt/sas/tmp"
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 TRANSLATION_DIR = APP_DIR + "/resource/locales"
@@ -645,6 +649,19 @@ def init():
     env_dict["LICENSE_USER"] = LICENSE_DB_USER
     env_dict["MYSQL_DATABASE"] = SAS_DATABASE_NAME
     env_dict["LICENSE_PASSWORD"] = config["Password"]["license_user_password"]
+    # SAS_DB_PREFIX has no known-correct value for a brand-new appliance: it
+    # is not a fixed constant like LICENSE_USER/MYSQL_DATABASE above, and
+    # unlike the openfire/password-change/restore paths there is no already-
+    # running sas_console service here to read it from. We deliberately do
+    # NOT invent one. If config['Additional']['sas_db_prefix'] hasn't been
+    # populated by this point (as of this fix, nothing in `init` sets it),
+    # SAS_DB_PREFIX is simply omitted from the rendered playbook vars.
+    # docker-stack-sas.yml's template must tolerate that (Jinja `default('')`
+    # rather than a bare reference) so init doesn't abort on
+    # AnsibleUndefinedVariable; license-init.sh then refuses loudly, at
+    # init time, instead of creating procedures against nonexistent tables.
+    if config.has_option("Additional", "sas_db_prefix"):
+        env_dict["SAS_DB_PREFIX"] = config["Additional"]["sas_db_prefix"]
     with open(f"{MAIN_FOLDER}/init/playbooks/vars/main.yml", "w") as env_file:
         yaml.safe_dump(
             env_dict,
@@ -1755,11 +1772,28 @@ def migrate(
     # in `init`): config stores this under `license_user_password`, which the
     # loop above flattens to LICENSE_USER_PASSWORD -- not the LICENSE_USER /
     # LICENSE_PASSWORD names the install-license-watcher role's template
-    # reads. LICENSE_SERVER_URL needs no such entry: it flattens automatically
-    # from config['General']['license_server_url'].
+    # reads.
+    #
+    # LICENSE_SERVER_URL does NOT flatten automatically here, despite this
+    # comment previously claiming it does: that only happens if `config` has
+    # read the packaged resource/sas-cli.conf, which sets it under [General].
+    # migrate() reads only MAIN_CONFIG_FILE -- an existing appliance's own
+    # config -- and an appliance upgrading from a pre-activation release
+    # (e.g. 3.13.5) has no license_server_url key there at all. Left
+    # unhandled, the play fails on AnsibleUndefinedVariable and migrate()
+    # deletes the migration directory in the except branch below, making the
+    # failure unretryable. Set it explicitly with the same fallback the
+    # packaged config ships.
     playbook_vars["LICENSE_USER"] = LICENSE_DB_USER
     playbook_vars["MYSQL_DATABASE"] = SAS_DATABASE_NAME
     playbook_vars["LICENSE_PASSWORD"] = config["Password"]["license_user_password"]
+    playbook_vars["LICENSE_SERVER_URL"] = config.get(
+        "General", "license_server_url", fallback=DEFAULT_LICENSE_SERVER_URL
+    )
+    # SAS_DB_PREFIX: see the matching block in init() for why this cannot be
+    # given an invented fallback. Passed through only when known.
+    if config.has_option("Additional", "sas_db_prefix"):
+        playbook_vars["SAS_DB_PREFIX"] = config["Additional"]["sas_db_prefix"]
 
     for migration in available_migrations:
         action = RunMigrationAction(MAIN_FOLDER)

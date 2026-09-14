@@ -130,6 +130,15 @@ services:
       - MYSQL_PASSWORD_FILE=/run/secrets/user-password-{{ SECRET_VERSION }}
       - LICENSE_USER=sas_license
       - LICENSE_PASSWORD_FILE=/run/secrets/license-password-{{ SECRET_VERSION }}
+      # Unlike the constants above, SAS_DB_PREFIX has no fixed correct value
+      # this codebase can assert (see sas_cli/main.py's init()/migrate() for
+      # why) -- it is sourced from the playbook variable of the same name,
+      # which may be absent. `default('')` keeps this play from failing on
+      # AnsibleUndefinedVariable; license-init.sh checks for the prefixed
+      # account table before creating anything and refuses loudly if it's
+      # missing, rather than silently creating procedures that only fail
+      # later, at first telemetry.
+      - SAS_DB_PREFIX={{ SAS_DB_PREFIX | default('') }}
     volumes:
       - type: bind
         source: /opt/sas/sas/mysql/

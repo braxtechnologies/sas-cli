@@ -21,8 +21,22 @@ if [ -n "$LICENSE_PASSWORD_FILE" ] && [ -r "$LICENSE_PASSWORD_FILE" ]; then
 fi
 
 if [ -n "$LICENSE_USER" ] && [ -n "$LICENSE_PASSWORD" ] && [ -n "$MYSQL_DATABASE" ]; then
-  mysql_note "Creating '$LICENSE_USER' user..."
-  docker_process_sql --database="$MYSQL_DATABASE" <<SQL
+  # SAS_DB_PREFIX may be unset/empty (there is no known-correct default for
+  # it -- see sas_cli/main.py's init()/migrate()), and the heredoc below is
+  # unquoted, so a wrong or missing prefix silently expands to a table name
+  # that does not exist. CREATE PROCEDURE does not validate the tables it
+  # references, so that would succeed here and only fail hours later, at the
+  # first get_usage_snapshot call, with ER_NO_SUCH_TABLE. Check the account
+  # table exists first and refuse loudly instead of creating anything.
+  account_table="${SAS_DB_PREFIX}account"
+  account_table_exists="$(docker_process_sql --database="$MYSQL_DATABASE" \
+    --skip-column-names -e "SHOW TABLES LIKE '${account_table}'" 2>/dev/null)"
+
+  if [ -z "$account_table_exists" ]; then
+    mysql_note "License user/procedures NOT created: table '${account_table}' does not exist in database '${MYSQL_DATABASE}' (SAS_DB_PREFIX='${SAS_DB_PREFIX}'). Check SAS_DB_PREFIX and re-run."
+  else
+    mysql_note "Creating '$LICENSE_USER' user..."
+    docker_process_sql --database="$MYSQL_DATABASE" <<SQL
 CREATE USER IF NOT EXISTS '${LICENSE_USER}'@'%' IDENTIFIED BY '${LICENSE_PASSWORD}';
 
 DROP PROCEDURE IF EXISTS get_usage_snapshot;
@@ -96,6 +110,12 @@ GRANT EXECUTE ON PROCEDURE \`${MYSQL_DATABASE}\`.update_license TO '${LICENSE_US
 GRANT EXECUTE ON PROCEDURE \`${MYSQL_DATABASE}\`.set_license_identity TO '${LICENSE_USER}'@'%';
 FLUSH PRIVILEGES;
 SQL
+  fi
 else
   mysql_note "You do not set LICENSE_USER and LICENSE_PASSWORD_FILE for your deployment."
 fi
+
+# This file is SOURCED by the mariadb entrypoint (see the header comment), so
+# without this, LICENSE_PASSWORD stays set in the entrypoint's own shell for
+# the rest of initdb -- readable by every script sourced after this one.
+unset LICENSE_PASSWORD
