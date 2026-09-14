@@ -121,6 +121,13 @@
   roles:
     - docker-stack
 
+- name: Install the license watcher
+  hosts: local
+  vars_files:
+    - vars/main.yml
+  roles:
+    - install-license-watcher
+
 - name: LetsEncrypt Certificates
   hosts: local
   vars_files:

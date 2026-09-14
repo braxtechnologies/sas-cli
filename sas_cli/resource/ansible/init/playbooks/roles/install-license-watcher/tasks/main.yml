@@ -1,0 +1,90 @@
+- name: Create the license watcher log directory
+  ansible.builtin.file:
+    path: /var/log/sas/license
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Create the watcher state directory
+  ansible.builtin.file:
+    path: /var/lib/sas
+    state: directory
+    owner: root
+    group: root
+    mode: '0700'
+
+# 0750 root:sas, and the group is load-bearing rather than tidy: the unit runs
+# UMask=0077, and the group on the DIRECTORY is what lets the console traverse
+# to the 0660 socket inside. Without it every status and refresh fails EACCES
+# before the socket's own mode is ever consulted.
+- name: Create the control socket directory
+  ansible.builtin.file:
+    path: /opt/sas/socket
+    state: directory
+    owner: root
+    group: sas
+    mode: '0750'
+
+- name: Install the license watcher binary
+  ansible.builtin.copy:
+    src: license-checker
+    dest: /usr/local/bin/license-checker
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Write the license database password
+  ansible.builtin.copy:
+    content: "{{ LICENSE_PASSWORD }}"
+    dest: /etc/sas/mysql.password
+    owner: root
+    group: root
+    mode: '0600'
+  no_log: true
+
+- name: Write the watcher configuration
+  ansible.builtin.template:
+    src: watcher.conf.j2
+    dest: /etc/sas/watcher.conf
+    owner: root
+    group: sas
+    mode: '0640'
+
+- name: Install the rsyslog configuration
+  ansible.builtin.copy:
+    src: sas.license.watcher.conf
+    dest: /etc/sas/rsyslog.d/sas.license.watcher.conf
+    owner: root
+    group: root
+    mode: '0644'
+
+- name: Link the rsyslog configuration
+  ansible.builtin.file:
+    src: /etc/sas/rsyslog.d/sas.license.watcher.conf
+    dest: /etc/rsyslog.d/sas.license.watcher.conf
+    state: link
+
+- name: Restart rsyslog
+  ansible.builtin.systemd_service:
+    name: rsyslog
+    state: restarted
+
+- name: Install the systemd unit
+  ansible.builtin.copy:
+    src: sas-license-watcher.service
+    dest: /etc/systemd/system/sas-license-watcher.service
+    owner: root
+    group: root
+    mode: '0644'
+
+# Enabled, not started. An appliance with no instance credential exits 3, and
+# the unit's RestartPreventExitStatus=3 makes that a stop rather than a restart
+# loop -- but starting it here would still log a failure on every unlicensed
+# install. `sas-cli license --action=activate` starts it once there is a
+# credential to run with.
+- name: Enable the license watcher
+  ansible.builtin.systemd_service:
+    name: sas-license-watcher
+    enabled: true
+    daemon_reload: true

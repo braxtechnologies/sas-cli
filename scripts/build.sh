@@ -45,6 +45,16 @@ echo "# Building SAS CLI v${VERSION}"
 rm -rf dist
 mkdir -p dist
 
+# Refuse to build a wheel that would install an appliance that cannot
+# activate. See the README beside the binary for how to produce it.
+WATCHER_BINARY=sas_cli/resource/ansible/init/playbooks/roles/install-license-watcher/files/license-checker
+if [ ! -x "$WATCHER_BINARY" ]; then
+    echo "build refused: $WATCHER_BINARY is missing." >&2
+    echo "See the README beside it. A wheel without it installs an appliance" >&2
+    echo "that cannot activate, and fails at the customer rather than here." >&2
+    exit 1
+fi
+
 # Build the wheel only (the sdist is not part of the release).
 "$POETRY" build --format wheel
 
