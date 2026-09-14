@@ -99,6 +99,9 @@ services:
         target: /etc/mysql/conf.d/docker.cnf
       - source: new-backup-user.sh-{{ SAS_VERSION }}
         target: /docker-entrypoint-initdb.d/new-backup-user.sh
+      - source: license-init.sh-{{ SAS_VERSION }}
+        target: /docker-entrypoint-initdb.d/license-init.sh
+        mode: 0755
     environment:
       - MYSQL_ROOT_PASSWORD_FILE=/run/secrets/root-password-{{ SECRET_VERSION }}
       - MYSQL_USER=sas_user_UzQj

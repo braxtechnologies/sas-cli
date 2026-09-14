@@ -25,6 +25,7 @@
     - sas/sas.environment
     - rabbitmq/preset.json
     - logs/filebeat.yml
+    - sas/license-init.sh
 
 - name: List existing Docker configs
   ansible.builtin.shell: "docker config ls --format {% raw %}'{{.Name}}'{% endraw %}"
