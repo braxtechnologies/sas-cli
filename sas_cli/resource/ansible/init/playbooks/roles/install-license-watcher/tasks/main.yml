@@ -1,24 +1,33 @@
-# 0777, matching create-directories-services' sibling /var/log/sas/* dirs:
-# rsyslog drops privileges to user `syslog` on Debian/Ubuntu and cannot
-# create a file under a 0755 root:root directory.
+# Deliberately NOT 0777 like the sibling create-directories-services role's
+# /var/log/sas/* directories: this is the audit trail for licence
+# enforcement on a licensing appliance, and 0777 lets any local account --
+# including whatever the web user lands on first -- truncate or forge it.
+# Debian's own convention for rsyslog-written files is syslog:adm, 0755 on
+# the directory / 0640 on the file: that gives rsyslog (which drops to user
+# `syslog` on Debian/Ubuntu) write access without exposing the file to every
+# local account. The `syslog` user/group exist by this point: the sibling
+# create-directories-services role installs the rsyslog package (whose
+# postinst creates them) in its own play at install.yml:87, well before this
+# role's play at install.yml:129.
 - name: Create the license watcher log directory
   ansible.builtin.file:
     path: /var/log/sas/license
     state: directory
-    owner: root
-    group: root
-    mode: '0777'
+    owner: syslog
+    group: adm
+    mode: '0755'
 
-# Pre-created for the same reason as its sibling sasUpdater.log: rsyslog
-# (user `syslog`) needs the file to already exist and be writable, not just
-# the directory.
+# Pre-created so rsyslog (user `syslog`) has a file that already exists and
+# is writable to it, not just the directory -- same reason as its sibling
+# sasUpdater.log, but syslog:adm/0640 rather than that sibling's 0777, for
+# the reason above.
 - name: Create 'watcher.log' file
   ansible.builtin.file:
     path: /var/log/sas/license/watcher.log
     state: touch
-    owner: root
-    group: root
-    mode: '0777'
+    owner: syslog
+    group: adm
+    mode: '0640'
 
 - name: Create the watcher state directory
   ansible.builtin.file:
