@@ -1,0 +1,35 @@
+---
+- name: SAS release 3.14.0 (licence activation)
+  hosts: local
+  vars_files:
+    - vars/main.yml
+  roles:
+    - migrate
+
+# Referenced by relative path rather than a symlink into init/playbooks/roles:
+# a symlink there breaks `poetry build` (the backend follows it and fails to
+# resolve the target inside the sdist/wheel root), so the role would be absent
+# from the shipped wheel. A path containing "/" is resolved by Ansible relative
+# to this playbook's directory, not through roles_path, and needs nothing
+# extra in the built package. Verified with `ansible-playbook --syntax-check`
+# against this exact path.
+#
+# An existing MariaDB container does NOT re-run /docker-entrypoint-initdb.d on
+# restart, and the fresh-install initdb.d bootstrap script this used to rely on
+# (since removed) never worked in the first place -- see the header comment
+# on the LICENSE database tasks at the end of install-license-watcher's
+# tasks/main.yml for why. That role -- included here, as this later, separate
+# play, deliberately after the `migrate` role's stack updates above so
+# sas_mysql already carries the licence secret/env vars/port by the time it
+# runs -- installs the watcher binary, its config and its systemd unit, AND
+# creates the sas_license database user and its stored procedures directly
+# against the live database. This play is what closes the "who creates the
+# database user" gap for an upgraded appliance, not a further Yii migration:
+# the `sas` repository's `m260914_120000` migration recreates the three
+# stored procedures on upgrade but contains no CREATE USER / GRANT statement.
+- name: Install the license watcher
+  hosts: local
+  vars_files:
+    - vars/main.yml
+  roles:
+    - ../../../init/playbooks/roles/install-license-watcher

@@ -1,3 +1,12 @@
+- name: Read the sas group id
+  ansible.builtin.getent:
+    database: group
+    key: sas
+
+- name: Expose the sas group id to the stack template
+  ansible.builtin.set_fact:
+    SAS_GID: "{{ getent_group['sas'][1] }}"
+
 - name: Copy templates to tmp folder
   ansible.builtin.template:
     src: "{{ item }}"

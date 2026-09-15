@@ -1,0 +1,58 @@
+[Unit]
+Description=SAS licence watcher
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/license-checker
+Restart=always
+RestartSec=30
+# Exit 3 is "no instance credential; run `activate` first", which is an ordinary
+# state for an appliance installed without a licence -- not a crash. Without
+# this, Restart=always turns every unlicensed install into a restart every
+# thirty seconds, forever.
+#
+# `license-checker activate` itself does NOT start this unit -- it is a
+# one-off subprocess invocation run directly by sas-cli, not a systemctl
+# call. `sas-cli license --action=activate` DOES start it, but by issuing
+# its own `systemctl start` after a successful activation (see
+# license_watcher.start_service() in sas_cli/lib/license_watcher.py), not
+# via anything the binary does. `activate_during_init` (the `init`-time
+# activation prompt) deliberately does not start it either way, since
+# `init` reboots immediately afterwards and the enabled unit starts there.
+RestartPreventExitStatus=3
+
+# The binary owns its syslog identity: it calls syslog.openlog with exactly
+# "SAS-LICENSE-WATCHER", which is what sas.license.watcher.conf's rsyslog
+# filter (`$programname == 'SAS-LICENSE-WATCHER'`) matches on. No
+# StandardOutput=/StandardError=/SyslogIdentifier= is set here -- unlike the
+# sibling unit's pattern -- because setting SyslogIdentifier here would not
+# change what the binary itself logs as via openlog(), and would invite a
+# mismatch with the filter's exact, case-sensitive string if someone changed
+# only one side.
+User=root
+Group=sas
+UMask=0077
+RuntimeDirectory=sas
+StateDirectory=sas
+StateDirectoryMode=0700
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
+ReadWritePaths=/var/lib/sas /opt/sas/socket
+
+# The control socket is /opt/sas/socket/watcher.sock, 0660 root:sas, and the
+# daemon creates its parent directory 0750 explicitly -- UMask=0077 above would
+# otherwise make it 0700 and no group member could traverse into it.
+#
+# PACKAGING REQUIREMENT: /opt/sas/socket must be owned root:sas. Group `sas` is
+# what the PHP console's socket client runs as; without that group on the
+# DIRECTORY, the 0750 mode grants it nothing and `status`/`refresh` fail with
+# EACCES before the socket's own 0660 is ever consulted. The installer creates
+# the directory and sets its group; systemd does not manage it, because it is
+# not under /run or /var/lib.
+
+[Install]
+WantedBy=multi-user.target

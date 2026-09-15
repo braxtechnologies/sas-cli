@@ -12,6 +12,7 @@
     - sasEncryptionKey
     - userPassword
     - clusterPassword
+    - licensePassword
   no_log: "{{ not sas_debug_mode | default(false) }}"
 
 - name: List existing Docker secrets
@@ -32,6 +33,13 @@
     data_src: /opt/sas/deploy/userPassword
     state: present
   when: "'user-password-' + SECRET_VERSION not in existing_secrets.stdout_lines"
+
+- name: Create Licence Database Secret
+  community.docker.docker_secret:
+    name: "license-password-{{ SECRET_VERSION }}"
+    data_src: /opt/sas/deploy/licensePassword
+    state: present
+  when: "'license-password-' + SECRET_VERSION not in existing_secrets.stdout_lines"
 
 - name: Create SAS Encryption Secret
   community.docker.docker_secret:
@@ -72,3 +80,4 @@
     - sasEncryptionKey
     - userPassword
     - clusterPassword
+    - licensePassword

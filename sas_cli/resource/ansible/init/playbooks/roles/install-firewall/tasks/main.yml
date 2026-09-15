@@ -15,6 +15,52 @@
     name: ufw
     state: absent
 
+################################# SAS mysql loopback-only rule ###################
+# ufw was just removed above and firewalld is not installed on this appliance
+# (setup-firewall, which would install and configure it, is commented out of
+# install.yml) -- there is no higher-level firewall front-end running here to
+# hook a rule into, so this installs plain iptables/ip6tables rules plus a
+# systemd unit that reasserts them on every boot. See
+# files/sas-mysql-firewall.sh for why this targets the INPUT chain
+# specifically (not DOCKER-USER), why it also covers IPv6, and what does and
+# does not make it survive a reboot / docker restart / a manual `iptables -F`.
+#
+# This runs before docker is even installed (install-docker is the next
+# play in install.yml) and well before sas_mysql's port is published (Deploy
+# Stacks, much later) -- that is fine: the rule does not depend on the port
+# existing yet, it just proactively blocks non-loopback access to 3306
+# whenever something does start listening on it. It does depend on
+# `iptables` (and, where IPv6 is enabled, `ip6tables`) being present, which
+# is not guaranteed on a minimal base image -- install it explicitly rather
+# than assume it, so a host without it does not abort `init` here.
+- name: Ensure iptables is installed
+  ansible.builtin.package:
+    name: iptables
+    state: present
+
+- name: Install the sas_mysql firewall script
+  ansible.builtin.copy:
+    src: sas-mysql-firewall.sh
+    dest: /usr/local/bin/sas-mysql-firewall.sh
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Install the sas_mysql firewall systemd unit
+  ansible.builtin.copy:
+    src: sas-mysql-firewall.service
+    dest: /etc/systemd/system/sas-mysql-firewall.service
+    owner: root
+    group: root
+    mode: '0644'
+
+- name: Enable and apply the sas_mysql firewall rule now
+  ansible.builtin.systemd_service:
+    name: sas-mysql-firewall
+    enabled: true
+    state: started
+    daemon_reload: true
+
 #- name: Install firewalld
 #  ansible.builtin.package:
 #    name: firewalld

@@ -1,0 +1,19 @@
+[watcher]
+# Read from control_plane_endpoints in the activation claim; this is the fallback.
+base_url = {{ LICENSE_SERVER_URL }}
+state_dir = /var/lib/sas
+socket_path = /opt/sas/socket/watcher.sock
+# Governing specification §20. Change only with a reason.
+activity_window_days = 30
+snapshot_interval_s = 3600
+refresh_interval_s = 3600
+revocation_interval_s = 900
+buffer_retention_days = 30
+
+[mysql]
+host = 127.0.0.1
+port = 3306
+user = {{ LICENSE_USER }}
+database = {{ MYSQL_DATABASE }}
+# Path to a root-owned 0600 file holding the password. Never the value itself.
+password_file = /etc/sas/mysql.password

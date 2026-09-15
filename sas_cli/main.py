@@ -62,6 +62,7 @@ from sas_cli.lib.docker_cli import Docker, get_registry_password
 from sas_cli.lib.sas_information import (license_table, startup_table)
 from sas_cli.lib.notifier import Notifier
 from sas_cli.lib.portainer import Portainer
+from sas_cli.lib import license_watcher
 
 notifier = Notifier()
 
@@ -76,6 +77,10 @@ SAS_CONFIG = "/etc/sas/sas-cli.conf"
 APP_NAME = "sas-cli"
 # Fallback for instances whose /etc/sas/sas-cli.conf predates registry_project_public.
 DEFAULT_PUBLIC_REGISTRY_PROJECT = "sas-public"
+
+# Matches sas_cli/resource/sas-cli.conf's [General] license_server_url. Used
+# as the migrate-path fallback below -- see that call site's comment.
+DEFAULT_LICENSE_SERVER_URL = "https://portal.vigile.io"
 SAS_RESTORE_FOLDER = "/opt/sas/tmp"
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 TRANSLATION_DIR = APP_DIR + "/resource/locales"
@@ -118,6 +123,11 @@ class SslAction(str, Enum):
     generate = "generate"
 
 
+class LicenseAction(str, Enum):
+    activate = "activate"
+    status = "status"
+
+
 def verification_for_an_upgrade():
     config.read(APP_DIR + "/resource/sas-cli.conf")
     sas_cli_version = config["General"]["sas_version"]
@@ -143,6 +153,10 @@ def get_public_registry_project() -> str:
 
 def is_licensed() -> bool:
     """True when this instance was deployed with a Subscription Key.
+
+    NOT product entitlement, despite the name. This is about the Docker registry
+    and which image project this appliance may pull from. Product licensing lives
+    in the license watcher and is reached through `sas-cli license`.
 
     The stored registry user is the marker: `init` only writes it when a key was
     supplied, and it is what grants access to the private image project.
@@ -299,6 +313,150 @@ def get_public_ip(domain_name) -> str:
         pass
 
     return public_ip
+
+
+LICENSE_DB_USER = "sas_license"
+
+# The appliance's database name. Hardcoded here because there is no single
+# source for it: docker-stack-sas.yml carries the same literal three times
+# (MYSQL_DATABASE, MYSQL_DB, DB_NAME) and sas.env a fourth (SAS_DB_NAME).
+# Those four and this one must agree; changing the database name means
+# changing all five.
+SAS_DATABASE_NAME = "sas_db_jWA3"
+
+# Default value for SAS_DB_PREFIX on a brand-new appliance. This is a
+# default, not an override: if config['Additional']['sas_db_prefix'] is
+# already set (by `restore`, which reads it from an old appliance's backup,
+# or by a running sas_console service on a pre-activation appliance being
+# migrated), that value wins and this constant is never consulted.
+#
+# Source of truth: the SAS web image's entrypoint,
+# build/provision/web/source/apache2-foreground in the sibling `sas` repo,
+# does `SAS_DB_PREFIX=${SAS_DB_PREFIX:-"sp_"}` and exports it. Nothing in
+# sas-cli's stack template or sas.env overrides that, so "sp_" is what the
+# application actually runs with. sas-cli's own restore path (see below)
+# independently defaults to the same value.
+SAS_DB_PREFIX_DEFAULT = "sp_"
+
+
+def apply_sas_db_prefix_default(cfg: configparser.ConfigParser) -> None:
+    """Ensure cfg['Additional']['sas_db_prefix'] holds a value.
+
+    Called from both `init()` and `migrate()`. Never overwrites a value
+    that is already present -- it may have been set by `restore` (reading
+    an old appliance's backup) or, on a pre-activation appliance being
+    migrated, by a value already read from the running sas_console service.
+    Only fills the gap with SAS_DB_PREFIX_DEFAULT when the key is absent.
+    """
+    if not cfg.has_section("Additional"):
+        cfg.add_section("Additional")
+    if not cfg.has_option("Additional", "sas_db_prefix"):
+        cfg.set("Additional", "sas_db_prefix", SAS_DB_PREFIX_DEFAULT)
+
+
+def ensure_license_credentials() -> None:
+    """Generate the licence database password once, and never rotate it.
+
+    Rotating on a re-run would leave /etc/sas/mysql.password and the database
+    user disagreeing, and the watcher reading no seats at all — which the design
+    turns into a gap rather than a zero, so it would fail quietly.
+    """
+    if not config.has_section("Password"):
+        config.add_section("Password")
+    if not config.get("Password", "license_user_password", fallback=""):
+        # is_strong=False deliberately: this value is interpolated into
+        # `IDENTIFIED BY '...'` in the LICENSE - Create the licence database
+        # user and stored procedures task (install-license-watcher role), and
+        # the strong alphabet adds `#`, `@` and `-`. None of those break
+        # single-quoted SQL today, but the moment anyone adds a quote to that
+        # alphabet this becomes an injection into the appliance's own
+        # database bootstrap. Alphanumeric, 24 characters, ~143 bits — there
+        # is nothing to buy here.
+        config["Password"]["license_user_password"] = get_random_password(24)
+
+
+def resolve_claim(code: str | None, key_file: str | None) -> str:
+    """The claim, from a flag or a prompt. Never stored, never logged.
+
+    One value goes to the watcher whichever form it arrived in: the watcher's
+    `activate` takes a code or a path in the same positional slot and tells them
+    apart by shape (a compact JWS is a key file, anything else is a code).
+    """
+    if code and key_file:
+        raise typer.BadParameter(
+            _("Use either --code or --key-file, not both.")
+        )
+    if code:
+        return code
+    if key_file:
+        return key_file
+    return typer.prompt(
+        _("SAS License code or path to a .key file"),
+        hide_input=True,
+    )
+
+
+def activate_during_init(domain: str) -> None:
+    """Offer activation at the end of `init`. Never fails the install.
+
+    Activation is a call to a third party across a network. An install that
+    half-fails on it leaves an appliance in a state nobody can describe, whereas
+    one that completes and asks for a second command is ordinary operations.
+    """
+    # init has already succeeded by this point: there is nothing left to abort.
+    # On an unattended install (stdin closed or redirected from /dev/null, the
+    # normal case for provisioning automation) typer.prompt turns EOF/^C into
+    # typer.Abort. Letting that propagate would skip the success message, the
+    # reboot confirmation and the reboot itself for a deployment that fully
+    # succeeded — worse than just treating a non-interactive run as "no
+    # licence supplied". The reboot confirmation right after this call gives
+    # an interactive operator their own chance to decline anyway.
+    try:
+        claim = typer.prompt(
+            _("SAS License code or .key path (empty = activate later)"),
+            default="",
+            show_default=False,
+            hide_input=True,
+        )
+    except (typer.Abort, EOFError):
+        claim = ""
+
+    if claim == "":
+        notifier.info(
+            _("No license supplied. Activate later with: "
+              "sas-cli license --action=activate")
+        )
+        return
+
+    # Note: unlike the `license` command below, nothing here ever calls
+    # notifier.error(). Notifier.error() sets abort and notify() then raises
+    # typer.Abort(), which would propagate out of activate_during_init(), out
+    # of init(), and exit the whole install — skipping the success message,
+    # the reboot confirmation and the reboot itself for a deployment that
+    # otherwise fully succeeded. A failed activation must never fail init
+    # (spec: 2026-09-14 activation design, §3). Report failures at warning
+    # level instead, which does not abort. Do not "fix" this back to
+    # notifier.error() — that is the bug this comment exists to prevent.
+    try:
+        result = license_watcher.activate(claim, domain)
+    except license_watcher.WatcherNotInstalled as exc:
+        notifier.warning(
+            _("The license watcher is not installed ({detail}); nothing was activated.")
+            .format(detail=exc)
+        )
+        return
+
+    if result.stdout:
+        console.print(result.stdout, markup=False, highlight=False)
+
+    severity, message = license_watcher.describe(result)
+    if severity == "error":
+        notifier.warning(message)
+    else:
+        getattr(notifier, severity)(message)
+
+    if not result.ok:
+        notifier.warning(_("The installation itself succeeded."))
 
 
 @sas.command()
@@ -494,6 +652,7 @@ def init():
     config["Password"]["mysql_root_password"] = get_random_password(24)
     config["Password"]["sas_instance_encryption_key"] = get_random_password(24)
     config["Password"]["mysql_user_password"] = get_random_password(24)
+    ensure_license_credentials()
 
     try:
         config.add_section('Additional')
@@ -501,6 +660,14 @@ def init():
         pass
 
     config.set('Additional', 'secret_version', config["General"]["sas_version"])
+
+    # SAS_DB_PREFIX: a fresh appliance has no already-running sas_console
+    # service to read this from (unlike the openfire/password-change/restore
+    # paths), so fall back to SAS_DB_PREFIX_DEFAULT -- see that constant's
+    # comment for why "sp_" is the correct default rather than an invented
+    # one. apply_sas_db_prefix_default() only fills the gap when the key is
+    # absent, matching the migrate() side of this fix.
+    apply_sas_db_prefix_default(config)
 
     if not os.path.exists("/etc/sas/"):
         os.mkdir("/etc/sas/")
@@ -512,6 +679,26 @@ def init():
         for section_name in config.sections()
         for name, value in config.items(section_name)
     }
+    # Renamed rather than left to auto-flatten: config stores this under
+    # `license_user_password` (see ensure_license_credentials's docstring for
+    # why), which would flatten to LICENSE_USER_PASSWORD -- not the LICENSE_USER
+    # / LICENSE_PASSWORD names the docker-secrets and docker-stack templates
+    # read. LICENSE_SERVER_URL needs no such entry: it flattens automatically
+    # from config['General']['license_server_url'].
+    env_dict["LICENSE_USER"] = LICENSE_DB_USER
+    env_dict["MYSQL_DATABASE"] = SAS_DATABASE_NAME
+    env_dict["LICENSE_PASSWORD"] = config["Password"]["license_user_password"]
+    # SAS_DB_PREFIX is now always set in config['Additional'] by this point
+    # (defaulted above if absent), so it always flattens through into
+    # env_dict via the dict comprehension above. This branch stays as a
+    # defensive no-op / documentation of that invariant: docker-stack-sas.yml's
+    # template must still tolerate SAS_DB_PREFIX being absent (Jinja
+    # `default('')` rather than a bare reference), because migrate() (see
+    # below) may still be run against an old rendered vars file that predates
+    # this fix; the install-license-watcher role's database task then refuses
+    # loudly instead of creating procedures against nonexistent tables.
+    if config.has_option("Additional", "sas_db_prefix"):
+        env_dict["SAS_DB_PREFIX"] = config["Additional"]["sas_db_prefix"]
     with open(f"{MAIN_FOLDER}/init/playbooks/vars/main.yml", "w") as env_file:
         yaml.safe_dump(
             env_dict,
@@ -537,6 +724,8 @@ def init():
     save_config(SAS_CONFIG)
 
     if is_success:
+        activate_during_init(config["General"]["domain"])
+
         notifier.success(
             _("You are almost ready to go. We need to reboot your server now. "
               "After reboot please go to 'https://{sas_domain_name}/' and continue setup your SAS "
@@ -1131,6 +1320,88 @@ def ssl(
 
 
 @sas.command()
+def license(
+        action: Annotated[
+            LicenseAction,
+            typer.Option(
+                case_sensitive=False,
+                help=_("Activate this appliance's license, or show its current state."),
+            ),
+        ],
+        code: Annotated[
+            str | None,
+            typer.Option(help=_("License code. Prompted for if neither option is given.")),
+        ] = None,
+        key_file: Annotated[
+            str | None,
+            typer.Option(help=_("Path to a .key license file on this host.")),
+        ] = None,
+        force: Annotated[
+            bool,
+            typer.Option(help=_("Replace an existing activation.")),
+        ] = False,
+):
+    """
+    Activate this appliance against the license server, or report its state.
+
+    Activation is performed by the license watcher, which holds this instance's
+    key; sas-cli collects the claim and reports the outcome. The domain is taken
+    from this appliance's configuration and is never typed.
+    """
+    verification_for_an_upgrade()
+    config.read(MAIN_CONFIG_FILE)
+
+    try:
+        match action:
+            case LicenseAction.status:
+                result = license_watcher.status()
+            case _:
+                domain = config["General"].get("domain", "")
+                if not domain:
+                    notifier.error(
+                        _("This appliance has no configured domain. Run "
+                          "'sas-cli init' first, then activate.")
+                    )
+                    return
+                claim = resolve_claim(code, key_file)
+                result = license_watcher.activate(
+                    claim, domain, force=force
+                )
+    except license_watcher.WatcherNotInstalled as exc:
+        notifier.error(
+            _("The license watcher is not installed on this appliance ({detail}).")
+            .format(detail=exc)
+        )
+        return
+
+    if result.stdout:
+        console.print(result.stdout, markup=False, highlight=False)
+
+    if action != LicenseAction.status and result.ok:
+        # install-license-watcher enables the unit but does not start it
+        # (see that role's tasks/main.yml). On `init`, a reboot follows
+        # immediately and the enabled unit starts there -- but this command
+        # is also the documented "activate later" path
+        # (`sas-cli license --action=activate` on an already-running
+        # appliance), which has no reboot. Without this, a successful
+        # activation here left the operator with no running watcher, and no
+        # telemetry, until whatever next unrelated reboot happened.
+        # A start failure must not fail this command: the activation itself
+        # already succeeded against the license server, and re-running it
+        # would consume another claim.
+        started, start_detail = license_watcher.start_service()
+        if not started:
+            notifier.warning(
+                _("License activated, but the '{unit}' service could not be started "
+                  "automatically ({detail}). Start it by hand: systemctl start {unit}.")
+                .format(unit=license_watcher.SERVICE_UNIT, detail=start_detail)
+            )
+
+    severity, message = license_watcher.describe(result)
+    getattr(notifier, severity)(message)
+
+
+@sas.command()
 def password(
         name: Annotated[str, typer.Argument(help=_("Your SAS Admin User Name"))],
         password: Annotated[
@@ -1517,6 +1788,23 @@ def migrate(
 
     config.read(MAIN_CONFIG_FILE)
 
+    # Existing appliances never run `init` again, so this is the only place
+    # that ever generates the licence watcher's DB credentials for them.
+    # ensure_license_credentials() is idempotent (generates once, never
+    # rotates), so this is safe to call on every migrate run, not only the one
+    # that happens to install the watcher role.
+    ensure_license_credentials()
+
+    # SAS_DB_PREFIX: an appliance upgrading from a release that predates this
+    # fix will not have config['Additional']['sas_db_prefix'] at all -- it
+    # may not even have the 'Additional' section. apply_sas_db_prefix_default()
+    # defaults it the same way `init` does (see SAS_DB_PREFIX_DEFAULT's
+    # comment) and never overwrites a value that is already there (e.g. one
+    # restore() or a previous migrate() run already set).
+    apply_sas_db_prefix_default(config)
+
+    save_config(MAIN_CONFIG_FILE)
+
     sas_version = config["General"]["sas_version"]
 
     available_migrations = os.listdir(f"{MAIN_FOLDER}/migrate/")
@@ -1546,6 +1834,35 @@ def migrate(
     for section_name in config.sections():
         for name, value in config.items(section_name):
             playbook_vars[name.upper()] = value
+    # Same rename `init` applies (see ensure_license_credentials and its call
+    # in `init`): config stores this under `license_user_password`, which the
+    # loop above flattens to LICENSE_USER_PASSWORD -- not the LICENSE_USER /
+    # LICENSE_PASSWORD names the install-license-watcher role's template
+    # reads.
+    #
+    # LICENSE_SERVER_URL does NOT flatten automatically here, despite this
+    # comment previously claiming it does: that only happens if `config` has
+    # read the packaged resource/sas-cli.conf, which sets it under [General].
+    # migrate() reads only MAIN_CONFIG_FILE -- an existing appliance's own
+    # config -- and an appliance upgrading from a pre-activation release
+    # (e.g. 3.13.5) has no license_server_url key there at all. Left
+    # unhandled, the play fails on AnsibleUndefinedVariable and migrate()
+    # deletes the migration directory in the except branch below, making the
+    # failure unretryable. Set it explicitly with the same fallback the
+    # packaged config ships.
+    playbook_vars["LICENSE_USER"] = LICENSE_DB_USER
+    playbook_vars["MYSQL_DATABASE"] = SAS_DATABASE_NAME
+    playbook_vars["LICENSE_PASSWORD"] = config["Password"]["license_user_password"]
+    playbook_vars["LICENSE_SERVER_URL"] = config.get(
+        "General", "license_server_url", fallback=DEFAULT_LICENSE_SERVER_URL
+    )
+    # SAS_DB_PREFIX is defaulted into config['Additional'] earlier in this
+    # function (see the block right after ensure_license_credentials()), so
+    # it is always known by this point; the loop over config.sections()
+    # above already flattened it into playbook_vars. This check stays as a
+    # defensive no-op, matching the equivalent block in init().
+    if config.has_option("Additional", "sas_db_prefix"):
+        playbook_vars["SAS_DB_PREFIX"] = config["Additional"]["sas_db_prefix"]
 
     for migration in available_migrations:
         action = RunMigrationAction(MAIN_FOLDER)

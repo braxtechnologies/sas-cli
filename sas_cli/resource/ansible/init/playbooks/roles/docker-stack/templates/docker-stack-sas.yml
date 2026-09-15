@@ -29,6 +29,8 @@ secrets:
     external: true
   master-password-{{ SECRET_VERSION }}:
     external: true
+  license-password-{{ SECRET_VERSION }}:
+    external: true
 
 services:
   storage:
@@ -91,9 +93,45 @@ services:
     image: mariadb:12.2.2
     networks:
       - secure-admin-network
+    ports:
+      # LONG FORM ONLY. A short-form "127.0.0.1:3306:3306" is published through
+      # the swarm ingress mesh, which ignores the bind address and exposes the
+      # port on every interface -- silently, and the opposite of the intent.
+      #
+      # `host_ip: 127.0.0.1` below is INERT. Verified 2026-09-15 against a
+      # live local Docker Engine 29.8.0 swarm: neither `docker service create
+      # --publish` nor `docker service update --publish-add` accept a
+      # host_ip key at all ("invalid field key: host_ip"), and Swarm's
+      # PortConfig message has no per-interface bind field -- this is a
+      # compose-file-only key that `docker stack deploy` silently drops for
+      # swarm services, not something Swarm enforces. mode: host published
+      # ports always bind every interface; there is no Docker-level way to
+      # restrict the bind address. This key is left in place only as
+      # documentation of intent, not as a working control -- do not rely on
+      # it, and do not remove it without removing this comment too.
+      #
+      # The actual restriction is a host firewall rule, not Docker: an INPUT
+      # chain rule (NOT DOCKER-USER -- verified the same day, against the
+      # same swarm, that DOCKER-USER never sees this traffic at all for a
+      # mode: host port with the userland proxy enabled, which is this
+      # appliance's default per /etc/docker/daemon.json; docker-proxy accepts
+      # the connection locally before anything is forwarded to the
+      # container) dropping non-loopback sources on tcp/3306. It is
+      # installed and made to survive reboots by
+      # sas_cli/resource/ansible/init/playbooks/roles/install-firewall/tasks/main.yml
+      # (systemd unit sas-mysql-firewall.service, script
+      # files/sas-mysql-firewall.sh in that same role), and identically by
+      # the migrate role for appliances upgraded to this release
+      # (sas_cli/resource/ansible/migrate/3.14.0/playbooks/roles/migrate/tasks/main.yml).
+      - target: 3306
+        published: 3306
+        protocol: tcp
+        mode: host
+        host_ip: 127.0.0.1
     secrets:
       - root-password-{{ SECRET_VERSION }}
       - user-password-{{ SECRET_VERSION }}
+      - license-password-{{ SECRET_VERSION }}
     configs:
       - source: mysql-sas.cnf-{{ SAS_VERSION }}
         target: /etc/mysql/conf.d/docker.cnf
@@ -104,6 +142,18 @@ services:
       - MYSQL_USER=sas_user_UzQj
       - MYSQL_DATABASE=sas_db_jWA3
       - MYSQL_PASSWORD_FILE=/run/secrets/user-password-{{ SECRET_VERSION }}
+      - LICENSE_USER=sas_license
+      - LICENSE_PASSWORD_FILE=/run/secrets/license-password-{{ SECRET_VERSION }}
+      # Unlike the constants above, SAS_DB_PREFIX has no fixed correct value
+      # this codebase can assert (see sas_cli/main.py's init()/migrate() for
+      # why) -- it is sourced from the playbook variable of the same name,
+      # which may be absent. `default('')` keeps this play from failing on
+      # AnsibleUndefinedVariable; the install-license-watcher role's database
+      # task (sas_cli/resource/ansible/init/playbooks/roles/install-license-watcher/tasks/main.yml)
+      # checks for the prefixed account table before creating anything and
+      # refuses loudly if it's missing, rather than silently creating
+      # procedures that only fail later, at first telemetry.
+      - SAS_DB_PREFIX={{ SAS_DB_PREFIX | default('') }}
     volumes:
       - type: bind
         source: /opt/sas/sas/mysql/
@@ -401,8 +451,13 @@ services:
       - type: bind
         source: /opt/sas/updater
         target: /release/process
+      - type: bind
+        source: /opt/sas/socket
+        target: /opt/sas/socket
       - coredumps_vol:/var/log/apache2/dump
       - /var/run/docker.sock:/var/run/docker.sock
+    group_add:
+      - "{{ SAS_GID }}"
     deploy:
       replicas: 1
       mode: replicated
@@ -475,8 +530,13 @@ services:
       - type: bind
         source: /opt/sas/sas/keys/master/
         target: /opt/sas/pgp/master/
+      - type: bind
+        source: /opt/sas/socket
+        target: /opt/sas/socket
       - coredumps_vol:/var/log/apache2/dump
       - /var/run/docker.sock:/var/run/docker.sock
+    group_add:
+      - "{{ SAS_GID }}"
     deploy:
       replicas: 1
       mode: replicated

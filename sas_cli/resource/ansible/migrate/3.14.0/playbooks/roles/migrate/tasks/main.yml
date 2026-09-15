@@ -1,0 +1,134 @@
+################################# 3.14.0 licence activation #######################
+# This migration was originally written as part of the 3.13.6 migration
+# (LCC -> SAS rename) before 3.13.6 shipped to customers. Once 3.13.6 had
+# already shipped, `migrate` (main.py) only runs migration directories whose
+# version is strictly GREATER than the appliance's installed sas_version, so
+# leaving this in 3.13.6 would mean appliances already upgraded to 3.13.6
+# never receive it. Moved to its own 3.14.0 directory (unchanged otherwise,
+# including every comment below) so it reaches every appliance below
+# 3.14.0, 3.13.6 included.
+################################# Licence watcher stack changes ##################
+# `migrate` never runs `docker stack deploy` (see this file's header and
+# main.py's migrate() docstring) -- a redeploy would restart every service on
+# a live appliance. So none of the stack-level changes that shipped with
+# init's docker-stack-sas.yml for licence activation exist yet on an
+# appliance that was deployed before that template gained them: the
+# published 3306 port, the license-password secret and LICENSE_* env on
+# mysql, the /opt/sas/socket mount + group_add on sas/console, and the
+# licence database user itself. This section applies each of those with a
+# targeted `docker service update`, the same idiom the rest of this role
+# uses for the registry repoint above.
+#
+# PUBLISHING 127.0.0.1:3306 ON MYSQL: docker-stack-sas.yml's `ports:` entry
+# uses a compose-file-only `host_ip` key to bind the host-mode published
+# port to localhost. That key has no equivalent in
+# `docker service update --publish-add` (nor in `docker service create
+# --publish`): verified against a live local Docker Engine 29.8.0 swarm on
+# 2026-09-15 -- both reject
+# `published=3306,target=3306,protocol=tcp,mode=host,host_ip=127.0.0.1` with
+# "invalid field key: host_ip", and only `published`, `target`, `protocol`
+# and `mode` are accepted keys. This is a long-standing Docker Swarm
+# limitation, not a flag-syntax mistake: Swarm-published ports always bind
+# every interface, on both the fresh-install and migrate paths alike --
+# docker-stack-sas.yml's own `host_ip: 127.0.0.1` is equally inert there
+# (see the comment on that file's `ports:` block).
+#
+# DECISION (escalated, made 2026-09-15): publish the port anyway, on both
+# paths, and restrict it with a host mitigation instead. This is a
+# mitigation, not a fix -- the port genuinely listens on every interface,
+# and safety rests entirely on that mitigation staying in place. See
+# files/sas-mysql-firewall.sh (copied from the init-path install-firewall
+# role) for the mechanism and its documented limits, applied by the tasks
+# below before the port is published, so there is no window where 3306 is
+# reachable without it already in place.
+
+- name: LICENSE - Install the sas_mysql firewall script
+  ansible.builtin.copy:
+    src: sas-mysql-firewall.sh
+    dest: /usr/local/bin/sas-mysql-firewall.sh
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: LICENSE - Install the sas_mysql firewall systemd unit
+  ansible.builtin.copy:
+    src: sas-mysql-firewall.service
+    dest: /etc/systemd/system/sas-mysql-firewall.service
+    owner: root
+    group: root
+    mode: '0644'
+
+- name: LICENSE - Enable and apply the sas_mysql firewall rule now
+  ansible.builtin.systemd_service:
+    name: sas-mysql-firewall
+    enabled: true
+    state: started
+    daemon_reload: true
+
+- name: LICENSE - List existing Docker secrets
+  ansible.builtin.shell: "docker secret ls --format {% raw %}'{{.Name}}'{% endraw %}"
+  register: license_existing_secrets
+  changed_when: false
+
+- name: LICENSE - Create the licence database secret
+  community.docker.docker_secret:
+    name: "license-password-{{ SECRET_VERSION }}"
+    data: "{{ LICENSE_PASSWORD }}"
+    state: present
+  no_log: "{{ not sas_debug_mode | default(false) }}"
+  when: "'license-password-' + SECRET_VERSION not in license_existing_secrets.stdout_lines"
+
+- name: LICENSE - Attach the licence secret, env vars and published port to sas_mysql
+  # One `docker service update` call, not several: sas_mysql runs a single
+  # replica, and each service update forces a rolling restart of it.
+  # Publishing 3306 is only safe because the firewall rule above is already
+  # in place by the time this runs.
+  ansible.builtin.shell: >
+    docker service update
+    --publish-add published=3306,target=3306,protocol=tcp,mode=host
+    --secret-add source=license-password-{{ SECRET_VERSION }},target=license-password-{{ SECRET_VERSION }}
+    --env-add LICENSE_USER={{ LICENSE_USER }}
+    --env-add LICENSE_PASSWORD_FILE=/run/secrets/license-password-{{ SECRET_VERSION }}
+    --env-add SAS_DB_PREFIX={{ SAS_DB_PREFIX | default('') }}
+    sas_mysql
+  args:
+    executable: /bin/bash
+
+- name: LICENSE - Wait for sas_mysql to report Running after the update
+  ansible.builtin.shell: "/usr/local/bin/dockerServiceStatus sas_mysql Running"
+  changed_when: false
+
+- name: LICENSE - Read the sas group id (for group_add on sas/console)
+  ansible.builtin.getent:
+    database: group
+    key: sas
+
+- name: LICENSE - Expose the sas group id to this role
+  ansible.builtin.set_fact:
+    LICENSE_SOCKET_GID: "{{ getent_group['sas'][1] }}"
+
+# /opt/sas/socket itself does not need to be created here: the
+# install-license-watcher role (run as a later, separate play in
+# migrate.yml, after this role) creates it as 0750 root:sas. If Docker
+# creates the bind-mount source directory first (its default behaviour for a
+# missing host path), that role's `ansible.builtin.file` task still corrects
+# owner/group/mode afterwards -- no ordering hazard either way.
+- name: LICENSE - Add the control socket mount and group_add to sas and console
+  ansible.builtin.shell: >
+    docker service update
+    --mount-add type=bind,source=/opt/sas/socket,target=/opt/sas/socket
+    --group-add {{ LICENSE_SOCKET_GID }}
+    sas_{{ item }}
+  args:
+    executable: /bin/bash
+  loop:
+    - sas
+    - console
+
+- name: LICENSE - Wait for sas_sas and sas_console to report Running after the update
+  ansible.builtin.shell: "/usr/local/bin/dockerServiceStatus {{ item }} Running"
+  changed_when: false
+  loop:
+    - sas_sas
+    - sas_console
+
