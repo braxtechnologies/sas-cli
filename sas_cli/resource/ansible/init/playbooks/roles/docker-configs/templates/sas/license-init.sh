@@ -15,6 +15,19 @@
 # into the entrypoint's own shell and abort the rest of initialisation on any
 # later unrelated non-zero return, and hence mysql_note/docker_process_sql,
 # which are entrypoint functions this file does not define.
+#
+# CROSS-FILE INVARIANT: an already-running mariadb container does NOT re-run
+# /docker-entrypoint-initdb.d on restart, so `sas-cli migrate` cannot rely on
+# this file to create the user/procedures on an appliance that was already
+# deployed -- it re-creates them itself, once, via `docker exec` into the
+# live mysql container. That second copy lives in
+# sas_cli/resource/ansible/migrate/3.13.6/playbooks/roles/migrate/tasks/main.yml
+# (the "LICENSE - Create the licence database user and stored procedures"
+# task). The SQL block there (CREATE USER through FLUSH PRIVILEGES) MUST
+# stay byte-identical to the SQL block below -- two copies of the same SQL
+# in different languages is exactly how the SAS_DB_PREFIX default-value bug
+# happened in the first place (see sas_cli/main.py's SAS_DB_PREFIX_DEFAULT).
+# tests/test_license_sql_consistency.py fails the build if they drift apart.
 
 if [ -n "$LICENSE_PASSWORD_FILE" ] && [ -r "$LICENSE_PASSWORD_FILE" ]; then
   LICENSE_PASSWORD="$(cat "$LICENSE_PASSWORD_FILE")"
