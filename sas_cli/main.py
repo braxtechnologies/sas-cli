@@ -324,6 +324,35 @@ LICENSE_DB_USER = "sas_license"
 # changing all five.
 SAS_DATABASE_NAME = "sas_db_jWA3"
 
+# Default value for SAS_DB_PREFIX on a brand-new appliance. This is a
+# default, not an override: if config['Additional']['sas_db_prefix'] is
+# already set (by `restore`, which reads it from an old appliance's backup,
+# or by a running sas_console service on a pre-activation appliance being
+# migrated), that value wins and this constant is never consulted.
+#
+# Source of truth: the SAS web image's entrypoint,
+# build/provision/web/source/apache2-foreground in the sibling `sas` repo,
+# does `SAS_DB_PREFIX=${SAS_DB_PREFIX:-"sp_"}` and exports it. Nothing in
+# sas-cli's stack template or sas.env overrides that, so "sp_" is what the
+# application actually runs with. sas-cli's own restore path (see below)
+# independently defaults to the same value.
+SAS_DB_PREFIX_DEFAULT = "sp_"
+
+
+def apply_sas_db_prefix_default(cfg: configparser.ConfigParser) -> None:
+    """Ensure cfg['Additional']['sas_db_prefix'] holds a value.
+
+    Called from both `init()` and `migrate()`. Never overwrites a value
+    that is already present -- it may have been set by `restore` (reading
+    an old appliance's backup) or, on a pre-activation appliance being
+    migrated, by a value already read from the running sas_console service.
+    Only fills the gap with SAS_DB_PREFIX_DEFAULT when the key is absent.
+    """
+    if not cfg.has_section("Additional"):
+        cfg.add_section("Additional")
+    if not cfg.has_option("Additional", "sas_db_prefix"):
+        cfg.set("Additional", "sas_db_prefix", SAS_DB_PREFIX_DEFAULT)
+
 
 def ensure_license_credentials() -> None:
     """Generate the licence database password once, and never rotate it.
@@ -630,6 +659,14 @@ def init():
 
     config.set('Additional', 'secret_version', config["General"]["sas_version"])
 
+    # SAS_DB_PREFIX: a fresh appliance has no already-running sas_console
+    # service to read this from (unlike the openfire/password-change/restore
+    # paths), so fall back to SAS_DB_PREFIX_DEFAULT -- see that constant's
+    # comment for why "sp_" is the correct default rather than an invented
+    # one. apply_sas_db_prefix_default() only fills the gap when the key is
+    # absent, matching the migrate() side of this fix.
+    apply_sas_db_prefix_default(config)
+
     if not os.path.exists("/etc/sas/"):
         os.mkdir("/etc/sas/")
 
@@ -649,17 +686,15 @@ def init():
     env_dict["LICENSE_USER"] = LICENSE_DB_USER
     env_dict["MYSQL_DATABASE"] = SAS_DATABASE_NAME
     env_dict["LICENSE_PASSWORD"] = config["Password"]["license_user_password"]
-    # SAS_DB_PREFIX has no known-correct value for a brand-new appliance: it
-    # is not a fixed constant like LICENSE_USER/MYSQL_DATABASE above, and
-    # unlike the openfire/password-change/restore paths there is no already-
-    # running sas_console service here to read it from. We deliberately do
-    # NOT invent one. If config['Additional']['sas_db_prefix'] hasn't been
-    # populated by this point (as of this fix, nothing in `init` sets it),
-    # SAS_DB_PREFIX is simply omitted from the rendered playbook vars.
-    # docker-stack-sas.yml's template must tolerate that (Jinja `default('')`
-    # rather than a bare reference) so init doesn't abort on
-    # AnsibleUndefinedVariable; license-init.sh then refuses loudly, at
-    # init time, instead of creating procedures against nonexistent tables.
+    # SAS_DB_PREFIX is now always set in config['Additional'] by this point
+    # (defaulted above if absent), so it always flattens through into
+    # env_dict via the dict comprehension above. This branch stays as a
+    # defensive no-op / documentation of that invariant: docker-stack-sas.yml's
+    # template must still tolerate SAS_DB_PREFIX being absent (Jinja
+    # `default('')` rather than a bare reference), because migrate() (see
+    # below) may still be run against an old rendered vars file that predates
+    # this fix; license-init.sh then refuses loudly, at init time, instead of
+    # creating procedures against nonexistent tables.
     if config.has_option("Additional", "sas_db_prefix"):
         env_dict["SAS_DB_PREFIX"] = config["Additional"]["sas_db_prefix"]
     with open(f"{MAIN_FOLDER}/init/playbooks/vars/main.yml", "w") as env_file:
@@ -1757,6 +1792,15 @@ def migrate(
     # rotates), so this is safe to call on every migrate run, not only the one
     # that happens to install the watcher role.
     ensure_license_credentials()
+
+    # SAS_DB_PREFIX: an appliance upgrading from a release that predates this
+    # fix will not have config['Additional']['sas_db_prefix'] at all -- it
+    # may not even have the 'Additional' section. apply_sas_db_prefix_default()
+    # defaults it the same way `init` does (see SAS_DB_PREFIX_DEFAULT's
+    # comment) and never overwrites a value that is already there (e.g. one
+    # restore() or a previous migrate() run already set).
+    apply_sas_db_prefix_default(config)
+
     save_config(MAIN_CONFIG_FILE)
 
     sas_version = config["General"]["sas_version"]
@@ -1810,8 +1854,11 @@ def migrate(
     playbook_vars["LICENSE_SERVER_URL"] = config.get(
         "General", "license_server_url", fallback=DEFAULT_LICENSE_SERVER_URL
     )
-    # SAS_DB_PREFIX: see the matching block in init() for why this cannot be
-    # given an invented fallback. Passed through only when known.
+    # SAS_DB_PREFIX is defaulted into config['Additional'] earlier in this
+    # function (see the block right after ensure_license_credentials()), so
+    # it is always known by this point; the loop over config.sections()
+    # above already flattened it into playbook_vars. This check stays as a
+    # defensive no-op, matching the equivalent block in init().
     if config.has_option("Additional", "sas_db_prefix"):
         playbook_vars["SAS_DB_PREFIX"] = config["Additional"]["sas_db_prefix"]
 
