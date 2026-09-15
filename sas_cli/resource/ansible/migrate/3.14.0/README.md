@@ -22,9 +22,13 @@ and an appliance already on 3.13.6 would otherwise never receive it.
   group so the licence watcher's control socket is reachable.
 - **Licence database**: creates the `sas_license` MySQL user and the
   `get_usage_snapshot` / `set_license_identity` / `update_license` stored
-  procedures directly against the live database, because an already-running
-  MariaDB container does not re-run `/docker-entrypoint-initdb.d` on
-  restart, so `license-init.sh` (the fresh-install path) never fires here.
+  procedures directly against the live database, via the
+  `install-license-watcher` role's `docker exec` tasks. This is now the only
+  mechanism that creates them, on both the fresh-install and upgrade paths —
+  the earlier `docker-entrypoint-initdb.d` fresh-install bootstrap script has
+  been removed: it ran at MariaDB's first container start, before the SAS
+  application had created `${SAS_DB_PREFIX}account`, so its guard always
+  refused and it never created anything.
 - **Licence watcher**: installs the watcher binary, its config and its
   systemd unit via the `init/playbooks/roles/install-license-watcher` role.
 - **Firewall**: installs `/usr/local/bin/sas-mysql-firewall.sh` and the

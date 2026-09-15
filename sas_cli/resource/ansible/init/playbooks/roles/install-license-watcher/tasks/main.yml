@@ -122,3 +122,245 @@
     name: sas-license-watcher
     enabled: true
     daemon_reload: true
+
+################################# Licence database user and procedures #############
+# Both the fresh-install and upgrade paths need the sas_license MySQL user and its
+# three stored procedures to exist. This used to be attempted two ways: a
+# `docker-entrypoint-initdb.d` fresh-install bootstrap script (now removed from
+# the repo), and a `docker exec` task in the migrate role for upgrades. The
+# initdb.d mechanism could never work: those scripts run once, at MariaDB's first
+# container start, against a freshly created empty database -- before the SAS
+# application's own entrypoint has run `php /var/www/shell migrate
+# --interactive=0` and created ${SAS_DB_PREFIX}account. That table therefore never
+# existed at initdb.d time, the script's table-existence guard always took its
+# refuse branch, and no licence user was ever created that way on a fresh
+# appliance. An already-running mariadb container also does NOT re-run
+# /docker-entrypoint-initdb.d on restart, so the same mechanism could never have
+# covered upgrades either. This role -- included directly by
+# init/playbooks/install.yml (fresh install) and by
+# migrate/3.14.0/playbooks/migrate.yml, by relative path, as a later, separate
+# play after the migrate role (upgrade; see that playbook's own comment) --
+# creates the user and procedures directly against the live database instead, via
+# `docker exec`, so there is exactly one place that does this for both paths.
+#
+# This role runs after "Deploy Stacks" (fresh install) or after the migrate
+# role's stack updates (upgrade), so sas_mysql already exists as a Swarm service
+# in both cases -- see this file's placement in install.yml/migrate.yml. But on a
+# fresh install the SAS application container may still be running its own
+# first-boot schema migration when this role starts, so ${SAS_DB_PREFIX}account
+# may not exist yet even once mysql itself is reachable. The tasks below wait for
+# mysql to accept connections, then poll for that table (bounded, see the next
+# task's comment) before treating its absence as a real failure rather than a
+# not-yet-migrated appliance.
+#
+# These tasks are placed at the end of this role, after the watcher's own binary,
+# config and systemd unit are already installed: the schema poll below can take
+# up to several minutes on a slow first boot, and nothing about installing the
+# watcher's files or enabling its (not started) unit needs to wait for that.
+- name: LICENSE - Wait for mysql to accept connections
+  ansible.builtin.shell: >
+    docker exec sas_mysql.1.$(docker service ps -f 'name=sas_mysql.1' --filter desired-state=running sas_mysql -q --no-trunc | head -n1)
+    /bin/bash -c 'MYSQL_PWD=$(cat /run/secrets/root-password-{{ SECRET_VERSION }}) mariadb-admin ping -h localhost -u root'
+  args:
+    executable: /bin/bash
+  register: license_mysql_ready
+  until: license_mysql_ready.rc == 0
+  retries: 30
+  delay: 2
+  changed_when: false
+
+# On the init path this role starts right after "Deploy Stacks", while the `sas`
+# container's own entrypoint may still be running its first-boot
+# `php /var/www/shell migrate --interactive=0` schema migration -- the same gap
+# that made the old (now removed) fresh-install bootstrap script's
+# table-existence check always take its refuse branch (see this block's header
+# comment above). Poll for ${SAS_DB_PREFIX}account
+# instead of checking once: on the migrate/upgrade path the table already exists
+# and this returns on the first try; on a fresh install it can take several
+# minutes depending on appliance hardware, so the bound below (60 retries x 10s =
+# 10 minutes) is sized for a slow first-boot schema migration, not a healthy
+# already-migrated appliance.
+- name: LICENSE - Wait for the licence schema table to exist
+  ansible.builtin.shell: |
+    CONTAINER="sas_mysql.1.$(docker service ps -f 'name=sas_mysql.1' --filter desired-state=running sas_mysql -q --no-trunc | head -n1)"
+    docker exec -i "$CONTAINER" /bin/bash -s <<'INNER'
+    ROOT_PASSWORD_FILE="/run/secrets/root-password-{{ SECRET_VERSION }}"
+    MYSQL_DATABASE="{{ MYSQL_DATABASE }}"
+    SAS_DB_PREFIX="{{ SAS_DB_PREFIX | default('') }}"
+    account_table="${SAS_DB_PREFIX}account"
+    mariadb -u root -p"$(cat "$ROOT_PASSWORD_FILE")" --database="$MYSQL_DATABASE" --skip-column-names -e "SHOW TABLES LIKE '${account_table}'"
+    INNER
+  args:
+    executable: /bin/bash
+  register: license_schema_ready
+  until: license_schema_ready.stdout | trim | length > 0
+  retries: 60
+  delay: 10
+  changed_when: false
+  failed_when: false
+
+- name: LICENSE - Fail loudly if the licence schema table never appeared
+  ansible.builtin.fail:
+    msg: >-
+      LICENSE - the {{ (SAS_DB_PREFIX | default('')) + 'account' }} table did not appear in
+      database {{ MYSQL_DATABASE }} (SAS_DB_PREFIX='{{ SAS_DB_PREFIX | default('') }}') after
+      waiting 600 seconds (60 retries x 10s) for it. Check SAS_DB_PREFIX and whether the SAS
+      application's first-boot schema migration completed, then re-run.
+  when: (license_schema_ready.stdout | default('')) | trim | length == 0
+
+# The SQL below (from "CREATE USER IF NOT EXISTS" to "FLUSH PRIVILEGES;") is the
+# only copy of this SQL in the codebase: it used to also live in a
+# docker-entrypoint-initdb.d fresh-install bootstrap script, kept byte-identical
+# by a now-deleted consistency test. That script has been removed -- see this
+# block's header comment above for why it could never have created anything.
+# This block uses shell-variable substitution (${LICENSE_USER},
+# ${SAS_DB_PREFIX}, ${MYSQL_DATABASE}) rather than Jinja, run through the
+# `mariadb` client directly instead of the mariadb entrypoint's
+# docker_process_sql helper (mariadb:12.2.2 ships `mariadb`, not `mysql` --
+# verified against that exact image). The table-existence check below is kept as
+# a second, in-container guard even though the poll task above already waited
+# for the table to exist: SAS_DB_PREFIX may still be wrong between the poll and
+# this task, and CREATE PROCEDURE does not validate the tables it references.
+#
+# LICENSE_PASSWORD is deliberately NOT a Jinja var here (unlike LICENSE_USER/
+# MYSQL_DATABASE/SAS_DB_PREFIX above): interpolating it into this shell string
+# would put the credential into Ansible's own command-arguments logging on every
+# run of this role. It is instead read inside the container from
+# /run/secrets/license-password-{{ SECRET_VERSION }} -- the same secret mysql
+# itself reads via LICENSE_PASSWORD_FILE for the exact same purpose, attached to
+# sas_mysql either by docker-stack-sas.yml at first deploy (the init path) or by
+# the migrate role's "Attach the licence secret, env vars and published port to
+# sas_mysql" task, which runs earlier in migrate.yml than this role's play (the
+# upgrade path). The poll task above already confirms mysql is reachable and the
+# schema exists before this task runs, so the secret file is guaranteed present
+# by the time this task's docker exec looks up the (then-current) sas_mysql
+# container. If it is somehow still missing or unreadable, this task takes the
+# same "create nothing, log why, and FAIL" branch as the table-existence check,
+# rather than creating a user with an empty password. no_log below is defence in
+# depth for the rest of this task's own arguments (the SQL text still names the
+# licence username and the procedure bodies) -- it is not what keeps the
+# password out of the log; not templating it in the first place is.
+#
+# Both guard branches below `exit 1` inside the container, which the outer
+# `set -e` shell (and this task's own rc) propagate as a failed task. Because
+# no_log hides this task's own output, the diagnostic that names which guard
+# tripped is surfaced by the follow-up "Fail loudly" task below, which reads the
+# registered stderr/rc without no_log. A migration that leaves the appliance
+# unlicensed must show up as a failed migrate/init run and refuse to advance
+# sas_version, not report ok.
+- name: LICENSE - Create the licence database user and stored procedures
+  no_log: "{{ not sas_debug_mode | default(false) }}"
+  register: license_user_creation
+  failed_when: false
+  ansible.builtin.shell: |
+    set -e
+    CONTAINER="sas_mysql.1.$(docker service ps -f 'name=sas_mysql.1' --filter desired-state=running sas_mysql -q --no-trunc | head -n1)"
+    docker exec -i "$CONTAINER" /bin/bash -s <<'INNER'
+    set -e
+    ROOT_PASSWORD_FILE="/run/secrets/root-password-{{ SECRET_VERSION }}"
+    LICENSE_PASSWORD_FILE="/run/secrets/license-password-{{ SECRET_VERSION }}"
+    LICENSE_USER="{{ LICENSE_USER }}"
+    MYSQL_DATABASE="{{ MYSQL_DATABASE }}"
+    SAS_DB_PREFIX="{{ SAS_DB_PREFIX | default('') }}"
+
+    account_table="${SAS_DB_PREFIX}account"
+    account_table_exists="$(mariadb -u root -p"$(cat "$ROOT_PASSWORD_FILE")" --database="$MYSQL_DATABASE" --skip-column-names -e "SHOW TABLES LIKE '${account_table}'" 2>/dev/null)"
+
+    if [ -z "$account_table_exists" ]; then
+      echo "License user/procedures NOT created: table '${account_table}' does not exist in database '${MYSQL_DATABASE}' (SAS_DB_PREFIX='${SAS_DB_PREFIX}'). Check SAS_DB_PREFIX and re-run." >&2
+      exit 1
+    elif [ ! -r "$LICENSE_PASSWORD_FILE" ]; then
+      echo "License user/procedures NOT created: '${LICENSE_PASSWORD_FILE}' is missing or unreadable inside the mysql container. Check that the license-password-{{ SECRET_VERSION }} secret is attached to sas_mysql and re-run." >&2
+      exit 1
+    else
+      LICENSE_PASSWORD="$(cat "$LICENSE_PASSWORD_FILE")"
+      mariadb -u root -p"$(cat "$ROOT_PASSWORD_FILE")" --database="$MYSQL_DATABASE" <<SQL
+    CREATE USER IF NOT EXISTS '${LICENSE_USER}'@'%' IDENTIFIED BY '${LICENSE_PASSWORD}';
+
+    DROP PROCEDURE IF EXISTS get_usage_snapshot;
+    DROP PROCEDURE IF EXISTS update_license;
+    DROP PROCEDURE IF EXISTS set_license_identity;
+
+    DELIMITER dddd
+
+    CREATE PROCEDURE get_usage_snapshot(IN p_window_days INT)
+    BEGIN
+        SELECT
+            COUNT(*) AS enrolled,
+            COALESCE(SUM(\`lastSyncDate\` >  DATE_SUB(NOW(), INTERVAL p_window_days DAY)), 0) AS active_in_window,
+            COALESCE(SUM(\`lastSyncDate\` <= DATE_SUB(NOW(), INTERVAL p_window_days DAY)), 0) AS idle
+        FROM ${SAS_DB_PREFIX}account
+        WHERE \`lastSyncDate\` IS NOT NULL
+        AND \`deviceUid\` != ''
+        AND \`status\` != 0;
+    END dddd
+
+    CREATE PROCEDURE set_license_identity(IN p_licenseId VARCHAR(255))
+    BEGIN
+        DELETE FROM ${SAS_DB_PREFIX}eav_settings WHERE entity = 19 AND attribute = 'licenseId';
+        INSERT INTO ${SAS_DB_PREFIX}eav_settings (entity, attribute, value) VALUES
+            (19, 'licenseId', p_licenseId);
+    END dddd
+
+    CREATE PROCEDURE update_license(
+        IN p_licenseExpirationDate VARCHAR(255),
+        IN p_licenseAccounts VARCHAR(255),
+        IN p_licenseStatus VARCHAR(255),
+        IN p_licenseLabel VARCHAR(255),
+        IN p_licenseSupport VARCHAR(255),
+        IN p_licenseSupportEndDate VARCHAR(255)
+    )
+    BEGIN
+        DELETE FROM ${SAS_DB_PREFIX}eav_settings WHERE entity = 19 AND attribute IN
+            ('licenseExpirationDate','licenseAccounts','licenseStatus','licenseLabel',
+             'licenseLastValidationDate','licenseSupport','licenseSupportEndDate');
+
+        INSERT INTO ${SAS_DB_PREFIX}eav_settings (entity, attribute, value) VALUES
+            (19, 'licenseStatus', p_licenseStatus),
+            (19, 'licenseLastValidationDate', NOW()),
+            (19, 'licenseLabel', p_licenseLabel);
+
+        IF p_licenseExpirationDate <> 'NULL' THEN
+            INSERT INTO ${SAS_DB_PREFIX}eav_settings (entity, attribute, value) VALUES
+                (19, 'licenseExpirationDate', p_licenseExpirationDate);
+        END IF;
+
+        IF p_licenseAccounts <> 'NULL' THEN
+            INSERT INTO ${SAS_DB_PREFIX}eav_settings (entity, attribute, value) VALUES
+                (19, 'licenseAccounts', p_licenseAccounts);
+        END IF;
+
+        IF p_licenseSupportEndDate <> 'NULL' THEN
+            INSERT INTO ${SAS_DB_PREFIX}eav_settings (entity, attribute, value) VALUES
+                (19, 'licenseSupportEndDate', p_licenseSupportEndDate);
+        END IF;
+
+        IF p_licenseSupport <> 'NULL' THEN
+            INSERT INTO ${SAS_DB_PREFIX}eav_settings (entity, attribute, value) VALUES
+                (19, 'licenseSupport', p_licenseSupport);
+        END IF;
+    END dddd
+
+    DELIMITER ;
+
+    GRANT EXECUTE ON PROCEDURE \`${MYSQL_DATABASE}\`.get_usage_snapshot TO '${LICENSE_USER}'@'%';
+    GRANT EXECUTE ON PROCEDURE \`${MYSQL_DATABASE}\`.update_license TO '${LICENSE_USER}'@'%';
+    GRANT EXECUTE ON PROCEDURE \`${MYSQL_DATABASE}\`.set_license_identity TO '${LICENSE_USER}'@'%';
+    FLUSH PRIVILEGES;
+    SQL
+    fi
+    INNER
+  args:
+    executable: /bin/bash
+
+# Not no_log: this task exists specifically to surface WHY the guard above
+# tripped. license_user_creation is a normal (not no_log) registered variable
+# even though the task that populated it was no_log -- no_log only suppresses
+# that task's own log entry, not later use of its result. This task fails the
+# play (and therefore the whole `migrate`/`init` run) so sas_version is never
+# advanced while the licence user/procedures are missing, and an operator
+# re-running with -v sees exactly which guard branch fired.
+- name: LICENSE - Fail loudly if the licence user/procedure guard tripped
+  ansible.builtin.fail:
+    msg: "{{ license_user_creation.stderr | default('LICENSE - Create the licence database user and stored procedures failed with rc=' + (license_user_creation.rc | default('unknown') | string) + ' and no captured stderr.') }}"
+  when: license_user_creation.rc | default(1) != 0

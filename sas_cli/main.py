@@ -365,11 +365,13 @@ def ensure_license_credentials() -> None:
         config.add_section("Password")
     if not config.get("Password", "license_user_password", fallback=""):
         # is_strong=False deliberately: this value is interpolated into
-        # `IDENTIFIED BY '...'` in license-init.sh, and the strong alphabet adds
-        # `#`, `@` and `-`. None of those break single-quoted SQL today, but the
-        # moment anyone adds a quote to that alphabet this becomes an injection
-        # into the appliance's own database bootstrap. Alphanumeric, 24
-        # characters, ~143 bits — there is nothing to buy here.
+        # `IDENTIFIED BY '...'` in the LICENSE - Create the licence database
+        # user and stored procedures task (install-license-watcher role), and
+        # the strong alphabet adds `#`, `@` and `-`. None of those break
+        # single-quoted SQL today, but the moment anyone adds a quote to that
+        # alphabet this becomes an injection into the appliance's own
+        # database bootstrap. Alphanumeric, 24 characters, ~143 bits — there
+        # is nothing to buy here.
         config["Password"]["license_user_password"] = get_random_password(24)
 
 
@@ -693,8 +695,8 @@ def init():
     # template must still tolerate SAS_DB_PREFIX being absent (Jinja
     # `default('')` rather than a bare reference), because migrate() (see
     # below) may still be run against an old rendered vars file that predates
-    # this fix; license-init.sh then refuses loudly, at init time, instead of
-    # creating procedures against nonexistent tables.
+    # this fix; the install-license-watcher role's database task then refuses
+    # loudly instead of creating procedures against nonexistent tables.
     if config.has_option("Additional", "sas_db_prefix"):
         env_dict["SAS_DB_PREFIX"] = config["Additional"]["sas_db_prefix"]
     with open(f"{MAIN_FOLDER}/init/playbooks/vars/main.yml", "w") as env_file:

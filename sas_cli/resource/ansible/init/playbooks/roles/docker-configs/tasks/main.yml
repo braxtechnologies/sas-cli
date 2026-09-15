@@ -25,7 +25,6 @@
     - sas/sas.environment
     - rabbitmq/preset.json
     - logs/filebeat.yml
-    - sas/license-init.sh
 
 - name: List existing Docker configs
   ansible.builtin.shell: "docker config ls --format {% raw %}'{{.Name}}'{% endraw %}"
@@ -53,13 +52,6 @@
     state: present
   when: "'new-backup-user.sh-' + SAS_VERSION not in existing_configs.stdout_lines"
 
-- name: Create config for SAS - license-init.sh
-  community.docker.docker_config:
-    name: "license-init.sh-{{ SAS_VERSION }}"
-    data_src: /opt/sas/deploy/sas/license-init.sh
-    state: present
-  when: "'license-init.sh-' + SAS_VERSION not in existing_configs.stdout_lines"
-
 - name: Create config for HAProxy - haproxy.cfg
   community.docker.docker_config:
     name: "haproxy.cfg-{{ SAS_VERSION }}"
@@ -84,7 +76,6 @@
     - haproxy/haproxy.cfg
     - sas/sas.environment
     - logs/filebeat.yml
-    - sas/license-init.sh
 
 - name: Remove tmp directories
   file:

@@ -13,8 +13,6 @@ configs:
     external: true
   new-backup-user.sh-{{ SAS_VERSION }}:
     external: true
-  license-init.sh-{{ SAS_VERSION }}:
-    external: true
   sas.environment-{{ SAS_VERSION }}:
     external: true
 
@@ -139,8 +137,6 @@ services:
         target: /etc/mysql/conf.d/docker.cnf
       - source: new-backup-user.sh-{{ SAS_VERSION }}
         target: /docker-entrypoint-initdb.d/new-backup-user.sh
-      - source: license-init.sh-{{ SAS_VERSION }}
-        target: /docker-entrypoint-initdb.d/license-init.sh
     environment:
       - MYSQL_ROOT_PASSWORD_FILE=/run/secrets/root-password-{{ SECRET_VERSION }}
       - MYSQL_USER=sas_user_UzQj
@@ -152,10 +148,11 @@ services:
       # this codebase can assert (see sas_cli/main.py's init()/migrate() for
       # why) -- it is sourced from the playbook variable of the same name,
       # which may be absent. `default('')` keeps this play from failing on
-      # AnsibleUndefinedVariable; license-init.sh checks for the prefixed
-      # account table before creating anything and refuses loudly if it's
-      # missing, rather than silently creating procedures that only fail
-      # later, at first telemetry.
+      # AnsibleUndefinedVariable; the install-license-watcher role's database
+      # task (sas_cli/resource/ansible/init/playbooks/roles/install-license-watcher/tasks/main.yml)
+      # checks for the prefixed account table before creating anything and
+      # refuses loudly if it's missing, rather than silently creating
+      # procedures that only fail later, at first telemetry.
       - SAS_DB_PREFIX={{ SAS_DB_PREFIX | default('') }}
     volumes:
       - type: bind
