@@ -140,7 +140,7 @@
 # database.
 - name: LICENSE - Wait for mysql to accept connections
   ansible.builtin.shell: >
-    docker exec sas_mysql.1.$(docker service ps -f 'name=sas_mysql.1' sas_mysql -q --no-trunc | head -n1)
+    docker exec sas_mysql.1.$(docker service ps -f 'name=sas_mysql.1' --filter desired-state=running sas_mysql -q --no-trunc | head -n1)
     /bin/bash -c 'MYSQL_PWD=$(cat /run/secrets/root-password-{{ SECRET_VERSION }}) mariadb-admin ping -h localhost -u root'
   args:
     executable: /bin/bash
@@ -177,16 +177,27 @@
 # than this task, so the file is guaranteed present by the time this task's
 # docker exec looks up the (then-current) sas_mysql container. If it is
 # somehow still missing or unreadable, this task takes the same
-# "create nothing, log why" branch as the table-existence check, rather than
-# creating a user with an empty password. no_log below is defence in depth
-# for the rest of this task's own arguments (the SQL text still names the
-# licence username and the procedure bodies) -- it is not what keeps the
-# password out of the log; not templating it in the first place is.
+# "create nothing, log why, and FAIL" branch as the table-existence check,
+# rather than creating a user with an empty password. no_log below is
+# defence in depth for the rest of this task's own arguments (the SQL text
+# still names the licence username and the procedure bodies) -- it is not
+# what keeps the password out of the log; not templating it in the first
+# place is.
+#
+# Both guard branches below `exit 1` inside the container, which the outer
+# `set -e` shell (and this task's own rc) propagate as a failed task. Because
+# no_log hides this task's own output, the diagnostic that names which guard
+# tripped is surfaced by the follow-up "Fail loudly" task below, which reads
+# the registered stderr/rc without no_log. A migration that leaves the
+# appliance unlicensed must show up as a failed migrate run and refuse to
+# advance sas_version to 3.14.0, not report ok.
 - name: LICENSE - Create the licence database user and stored procedures
   no_log: "{{ not sas_debug_mode | default(false) }}"
+  register: license_user_creation
+  failed_when: false
   ansible.builtin.shell: |
     set -e
-    CONTAINER="sas_mysql.1.$(docker service ps -f 'name=sas_mysql.1' sas_mysql -q --no-trunc | head -n1)"
+    CONTAINER="sas_mysql.1.$(docker service ps -f 'name=sas_mysql.1' --filter desired-state=running sas_mysql -q --no-trunc | head -n1)"
     docker exec -i "$CONTAINER" /bin/bash -s <<'INNER'
     set -e
     ROOT_PASSWORD_FILE="/run/secrets/root-password-{{ SECRET_VERSION }}"
@@ -200,8 +211,10 @@
 
     if [ -z "$account_table_exists" ]; then
       echo "License user/procedures NOT created: table '${account_table}' does not exist in database '${MYSQL_DATABASE}' (SAS_DB_PREFIX='${SAS_DB_PREFIX}'). Check SAS_DB_PREFIX and re-run." >&2
+      exit 1
     elif [ ! -r "$LICENSE_PASSWORD_FILE" ]; then
       echo "License user/procedures NOT created: '${LICENSE_PASSWORD_FILE}' is missing or unreadable inside the mysql container. Check that the license-password-{{ SECRET_VERSION }} secret is attached to sas_mysql and re-run." >&2
+      exit 1
     else
       LICENSE_PASSWORD="$(cat "$LICENSE_PASSWORD_FILE")"
       mariadb -u root -p"$(cat "$ROOT_PASSWORD_FILE")" --database="$MYSQL_DATABASE" <<SQL
@@ -282,3 +295,16 @@
     INNER
   args:
     executable: /bin/bash
+
+# Not no_log: this task exists specifically to surface WHY the guard above
+# tripped. license_user_creation is a normal (not no_log) registered
+# variable even though the task that populated it was no_log -- no_log only
+# suppresses that task's own log entry, not later use of its result. This
+# task fails the play (and therefore the whole `migrate` run) so
+# sas_version is never written as 3.14.0 while the licence user/procedures
+# are missing, and an operator re-running with -v sees exactly which guard
+# branch fired.
+- name: LICENSE - Fail loudly if the licence user/procedure guard tripped
+  ansible.builtin.fail:
+    msg: "{{ license_user_creation.stderr | default('LICENSE - Create the licence database user and stored procedures failed with rc=' + (license_user_creation.rc | default('unknown') | string) + ' and no captured stderr.') }}"
+  when: license_user_creation.rc | default(1) != 0

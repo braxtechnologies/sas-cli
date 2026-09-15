@@ -13,11 +13,19 @@ There are, deliberately, two copies of this SQL in two different languages:
 
 Keeping license-init.sh as the untouched fresh-install path was a deliberate
 decision (see the branch's task notes) rather than restructuring it to be
-shared code. But two hand-maintained copies of the same SQL is exactly how
-the SAS_DB_PREFIX default-value bug happened in the first place (the shell
-restatement dropped a resolution step the original had) -- so this test
-exists to catch the next such drift immediately, rather than at a customer's
-appliance.
+shared code. Two hand-maintained copies of the same SQL is a standing drift
+risk, so this test guards it: it fails the build if the CREATE USER / DROP
+PROCEDURE / CREATE PROCEDURE / GRANT statement text (the block between
+BLOCK_START and BLOCK_END below) diverges between the two files.
+
+This does NOT cover the earlier SAS_DB_PREFIX default-value bug. That bug
+was in the shell/YAML variable-assignment plumbing that resolves
+SAS_DB_PREFIX before the SQL block runs -- deliberately excluded from the
+compared block (see BLOCK_START/BLOCK_END below) because that plumbing
+necessarily differs between a docker-entrypoint-initdb.d script and an
+Ansible shell task. A future regression in that plumbing (e.g. a dropped
+`| default(...)`, a wrong Jinja var) would not be caught by this test; only
+a divergence in the SQL statements themselves would be.
 
 This is a deliberate exception to "no tests that assert file contents": it
 guards a cross-file invariant that has already caused a real bug, not

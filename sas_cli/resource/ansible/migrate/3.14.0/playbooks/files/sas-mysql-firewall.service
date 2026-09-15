@@ -1,11 +1,15 @@
 [Unit]
 Description=Restrict SAS licence-activation MariaDB port (3306) to loopback
 After=network.target
+Before=docker.service
+Wants=docker.service
 
 [Service]
 Type=oneshot
 ExecStart=/usr/local/bin/sas-mysql-firewall.sh
 RemainAfterExit=yes
+Restart=on-failure
+RestartSec=5
 
 [Install]
 WantedBy=multi-user.target
