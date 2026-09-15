@@ -124,7 +124,7 @@ services:
       # (systemd unit sas-mysql-firewall.service, script
       # files/sas-mysql-firewall.sh in that same role), and identically by
       # the migrate role for appliances upgraded to this release
-      # (sas_cli/resource/ansible/migrate/3.13.6/playbooks/roles/migrate/tasks/main.yml).
+      # (sas_cli/resource/ansible/migrate/3.14.0/playbooks/roles/migrate/tasks/main.yml).
       - target: 3306
         published: 3306
         protocol: tcp

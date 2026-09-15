@@ -6,37 +6,6 @@
   roles:
     - migrate
 
-# Referenced by relative path rather than a symlink into init/playbooks/roles:
-# a symlink there breaks `poetry build` (the backend follows it and fails to
-# resolve the target inside the sdist/wheel root), so the role would be absent
-# from the shipped wheel. A path containing "/" is resolved by Ansible relative
-# to this playbook's directory, not through roles_path, and needs nothing
-# extra in the built package. Verified with `ansible-playbook --syntax-check`
-# against this exact path.
-#
-# An existing MariaDB container does NOT re-run /docker-entrypoint-initdb.d on
-# restart, so Task 5's license-init.sh (the init-time DB bootstrap) never runs
-# here and does not create the sas_license database user or its stored
-# procedures on an upgraded appliance. The `sas` repository's Yii migration
-# `m260914_120000` (common/migrations/m260914_120000_license_watcher_procedures.php,
-# checked 2026-09-14) recreates the three stored procedures on upgrade -- but it
-# contains no CREATE USER / GRANT statement, so it does NOT create the
-# sas_license database user. Nothing else in either repository does either.
-# ensure_license_credentials() (called from `migrate` in main.py) still
-# generates the password and the role below still writes it to
-# /etc/sas/mysql.password, but on an upgraded appliance there is currently no
-# MySQL user for that password to authenticate as: the watcher will fail to
-# connect until a GRANT step is added somewhere (a further Yii migration, or an
-# ansible task here against the running mariadb container). This play only
-# installs the watcher binary, its config and its systemd unit; it does not
-# touch the database, and does not close that gap.
-- name: Install the license watcher
-  hosts: local
-  vars_files:
-    - vars/main.yml
-  roles:
-    - ../../../init/playbooks/roles/install-license-watcher
-
 # Renew Let's Encrypt certificates after the migration finishes so all services
 # restarted above pick up fresh certs served from the new /opt/sas path. The
 # migrate role's final set_fact step exposes CERT_FOLDER / OPENFIRE_ENABLED /

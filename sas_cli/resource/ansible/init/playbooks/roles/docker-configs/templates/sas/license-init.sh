@@ -21,7 +21,7 @@
 # this file to create the user/procedures on an appliance that was already
 # deployed -- it re-creates them itself, once, via `docker exec` into the
 # live mysql container. That second copy lives in
-# sas_cli/resource/ansible/migrate/3.13.6/playbooks/roles/migrate/tasks/main.yml
+# sas_cli/resource/ansible/migrate/3.14.0/playbooks/roles/migrate/tasks/main.yml
 # (the "LICENSE - Create the licence database user and stored procedures"
 # task). The SQL block there (CREATE USER through FLUSH PRIVILEGES) MUST
 # stay byte-identical to the SQL block below -- two copies of the same SQL

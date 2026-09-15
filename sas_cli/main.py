@@ -80,7 +80,7 @@ DEFAULT_PUBLIC_REGISTRY_PROJECT = "sas-public"
 
 # Matches sas_cli/resource/sas-cli.conf's [General] license_server_url. Used
 # as the migrate-path fallback below -- see that call site's comment.
-DEFAULT_LICENSE_SERVER_URL = "https://ls.example"
+DEFAULT_LICENSE_SERVER_URL = "https://portal.vigile.io"
 SAS_RESTORE_FOLDER = "/opt/sas/tmp"
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 TRANSLATION_DIR = APP_DIR + "/resource/locales"

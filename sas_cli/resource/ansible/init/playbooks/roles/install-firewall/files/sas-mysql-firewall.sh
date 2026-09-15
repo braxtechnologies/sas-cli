@@ -5,7 +5,7 @@
 # Swarm's mode: host port publishing binds every interface; there is no way
 # to restrict the bind address through Docker itself (docker-stack-sas.yml's
 # `host_ip: 127.0.0.1` on that port is INERT -- Swarm ignores it; see the
-# comment there and sas_cli/resource/ansible/migrate/3.13.6/playbooks/roles/
+# comment there and sas_cli/resource/ansible/migrate/3.14.0/playbooks/roles/
 # migrate/tasks/main.yml's "Publish sas_mysql's 3306" task for the verified
 # evidence). This script is the actual restriction.
 #

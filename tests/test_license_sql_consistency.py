@@ -5,7 +5,7 @@ There are, deliberately, two copies of this SQL in two different languages:
 - sas_cli/resource/ansible/init/playbooks/roles/docker-configs/templates/sas/
   license-init.sh -- runs once, at first mariadb container start, via
   /docker-entrypoint-initdb.d. This is the fresh-install path.
-- sas_cli/resource/ansible/migrate/3.13.6/playbooks/roles/migrate/tasks/
+- sas_cli/resource/ansible/migrate/3.14.0/playbooks/roles/migrate/tasks/
   main.yml -- runs via `docker exec` against an already-running mysql
   container, because an existing container does NOT re-run
   /docker-entrypoint-initdb.d on restart, so license-init.sh never fires on
@@ -34,7 +34,7 @@ LICENSE_INIT_SH = (
 )
 MIGRATE_TASKS_YML = (
     REPO_ROOT
-    / "sas_cli/resource/ansible/migrate/3.13.6/playbooks/roles/migrate/tasks/main.yml"
+    / "sas_cli/resource/ansible/migrate/3.14.0/playbooks/roles/migrate/tasks/main.yml"
 )
 
 # The compared block runs from the CREATE USER statement through the final
@@ -89,7 +89,7 @@ class TestLicenseSqlConsistency:
 
         assert init_sql == migrate_sql, (
             "The licence stored-procedure SQL in license-init.sh and in "
-            "migrate/3.13.6's main.yml has drifted apart. Both must define "
+            "migrate/3.14.0's main.yml has drifted apart. Both must define "
             "the same CREATE USER / DROP PROCEDURE / CREATE PROCEDURE / "
             "GRANT statements -- edit both together, or explain in this "
             "test why they must now differ."
