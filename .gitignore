@@ -9,3 +9,5 @@ poetry.lock
 .venv
 docs/*
 sas_cli/resource/ansible/init/playbooks/roles/install-license-watcher/files/license-checker
+# SDD process scratch: briefs, reports and review packages. Never shipped.
+.superpowers/
