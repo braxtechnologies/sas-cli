@@ -1,8 +1,22 @@
 [Unit]
 Description=Restrict SAS licence-activation MariaDB port (3306) to loopback
+# RESIDUAL RISK: Before= is ordering only, not a dependency -- if
+# ExecStart fails, Docker still starts and still publishes 3306 on every
+# interface, unprotected, until Restart=on-failure succeeds or an operator
+# intervenes. See sas-mysql-firewall.sh's header for why a hard Requires=
+# is deliberately not used.
 After=network.target
 Before=docker.service
-Wants=docker.service
+# StartLimitIntervalSec=60 (with the default StartLimitBurst=5): 5 failures
+# inside a 60s window trip systemd's start-limit and move the unit to
+# `failed`, which shows up in `systemctl --failed`. Without this, the
+# default DefaultStartLimitIntervalSec=10s window combined with
+# RestartSec=5 below allows at most ~3 starts per 10s, so the burst limit
+# (5) is never reached and the unit sits in `activating (auto-restart)`
+# forever -- invisible to `systemctl --failed` and, worse, still enqueuing a
+# fresh start job every 5s indefinitely, which can starve docker.service's
+# own start job given Before=docker.service above.
+StartLimitIntervalSec=60
 
 [Service]
 Type=oneshot

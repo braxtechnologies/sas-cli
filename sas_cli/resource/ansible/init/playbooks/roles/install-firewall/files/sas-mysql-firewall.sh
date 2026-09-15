@@ -29,10 +29,17 @@
 # non-loopback IPv4 connections while the v6 path accepted them unfiltered.
 # This script therefore installs the mirror rule in ip6tables (source
 # `::1/128`) using the same INPUT-chain reasoning as the v4 rule above,
-# whenever ip6tables is present and the kernel has IPv6 enabled. On a host
-# where IPv6 is genuinely disabled (no /proc/net/if_inet6) or ip6tables is
-# not installed, the v6 leg is skipped cleanly -- it does not fail this
-# script or the systemd unit that runs it.
+# whenever ip6tables is present and the kernel has IPv6 enabled. Two distinct
+# v6 failure modes are both survived without aborting this script or failing
+# the systemd unit: (1) ip6tables is not installed, or /proc/net/if_inet6 is
+# absent (IPv6 genuinely disabled) -- the whole v6 leg is skipped cleanly;
+# (2) ip6tables IS present and IPv6 looks enabled, but the rule insert itself
+# fails -- observed on hosts where the kernel lacks the ip6_tables/nf_tables
+# backing (common on some virtualised hosts) even though the ip6tables
+# binary and /proc/net/if_inet6 both exist. That second case is caught
+# explicitly below and only warns on stderr; it must NOT be allowed to
+# `set -e`-abort the script, because by the time it runs the v4 rule (the
+# load-bearing one) has already been applied successfully.
 #
 # UNVERIFIED on a real appliance: unlike the v4 DOCKER-USER-vs-INPUT
 # evidence above, the v6 leg has NOT been confirmed against a live swarm
@@ -63,9 +70,17 @@
 #
 # `-w 10` on every invocation: dockerd rewrites its own iptables chains on
 # startup, and this unit races dockerd at boot (see the systemd unit's
-# Before=/Wants=docker.service for the ordering fix) -- without `-w`,
+# Before=docker.service for the ordering fix) -- without `-w`,
 # "Another app is currently holding the xtables lock" (exit 4) is a real
 # failure mode here, not a hypothetical one.
+#
+# RESIDUAL RISK: Before=docker.service is ordering only, not a dependency --
+# if this script fails (v4 leg) at boot, Docker still starts and still
+# publishes 3306 on every interface, unprotected, until the unit's own
+# Restart=on-failure retries succeed or an operator intervenes. A hard
+# `Requires=` was deliberately not used: that would refuse to boot Docker
+# (and the whole SAS stack) over a firewall-script failure, which is worse
+# than the exposure it would prevent.
 set -e
 
 RULE_V4=(-p tcp --dport 3306 ! -s 127.0.0.0/8 -j DROP)
@@ -77,7 +92,13 @@ fi
 
 if command -v ip6tables >/dev/null 2>&1 && [ -e /proc/net/if_inet6 ]; then
   if ! ip6tables -w 10 -C INPUT "${RULE_V6[@]}" 2>/dev/null; then
-    ip6tables -w 10 -I INPUT "${RULE_V6[@]}"
+    # Non-fatal by design: must not set -e-abort the script. The v4 rule
+    # above has already succeeded by this point and is the load-bearing one;
+    # a v6 insert failure (e.g. ip6tables present but the kernel lacks
+    # ip6_tables/nf_tables support) should only warn, not take down the unit.
+    if ! ip6tables -w 10 -I INPUT "${RULE_V6[@]}" 2>/dev/null; then
+      echo "sas-mysql-firewall: failed to insert the IPv6 INPUT rule (ip6tables present and IPv6 looks enabled, but the insert failed -- kernel may be missing ip6_tables/nf_tables support); continuing without IPv6 protection (IPv4 rule already applied)" >&2
+    fi
   fi
 else
   echo "sas-mysql-firewall: ip6tables unavailable or IPv6 disabled on this host -- skipping the IPv6 leg (IPv4 rule still applied)" >&2

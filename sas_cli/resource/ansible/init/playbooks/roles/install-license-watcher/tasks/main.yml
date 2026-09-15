@@ -7,8 +7,8 @@
 # `syslog` on Debian/Ubuntu) write access without exposing the file to every
 # local account. The `syslog` user/group exist by this point: the sibling
 # create-directories-services role installs the rsyslog package (whose
-# postinst creates them) in its own play at install.yml:87, well before this
-# role's play at install.yml:129.
+# postinst creates them) in its own play at install.yml:82, well before this
+# role's play at install.yml:149.
 - name: Create the license watcher log directory
   ansible.builtin.file:
     path: /var/log/sas/license
@@ -157,6 +157,17 @@
 # config and systemd unit are already installed: the schema poll below can take
 # up to several minutes on a slow first boot, and nothing about installing the
 # watcher's files or enabling its (not started) unit needs to wait for that.
+#
+# retries: 90, delay: 2 (~3 minutes): sized for the init path, not migrate.
+# On migrate, MariaDB is already running and this returns almost immediately.
+# On init, this is a brand-new datadir: mariadb-install-db, a temporary
+# server, system-table creation, new-backup-user.sh, shutdown, then the real
+# server start -- routinely 20-60s and more on slow disk, on top of whatever
+# Swarm scheduling delay got the container running at all. The previous
+# ~60s bound (retries: 30, delay: 2) could time out on that alone, and unlike
+# the schema poll below this task had no failed_when: false, so exhausting it
+# failed the play with only a raw `docker exec` error and no task below to
+# explain what was actually being waited for.
 - name: LICENSE - Wait for mysql to accept connections
   ansible.builtin.shell: >
     docker exec sas_mysql.1.$(docker service ps -f 'name=sas_mysql.1' --filter desired-state=running sas_mysql -q --no-trunc | head -n1)
@@ -165,9 +176,20 @@
     executable: /bin/bash
   register: license_mysql_ready
   until: license_mysql_ready.rc == 0
-  retries: 30
+  retries: 90
   delay: 2
   changed_when: false
+  failed_when: false
+
+- name: LICENSE - Fail loudly if sas_mysql never accepted connections
+  ansible.builtin.fail:
+    msg: >-
+      LICENSE - sas_mysql did not accept connections after waiting 180 seconds
+      (90 retries x 2s) for it. On a fresh install this can mean MariaDB is
+      still initialising a new datadir (mariadb-install-db, system tables,
+      new-backup-user.sh) on slow disk, or the sas_mysql service never got
+      scheduled by Swarm. Check `docker service ps sas_mysql` and re-run.
+  when: license_mysql_ready.rc | default(1) != 0
 
 # On the init path this role starts right after "Deploy Stacks", while the `sas`
 # container's own entrypoint may still be running its first-boot
@@ -177,9 +199,14 @@
 # comment above). Poll for ${SAS_DB_PREFIX}account
 # instead of checking once: on the migrate/upgrade path the table already exists
 # and this returns on the first try; on a fresh install it can take several
-# minutes depending on appliance hardware, so the bound below (60 retries x 10s =
-# 10 minutes) is sized for a slow first-boot schema migration, not a healthy
-# already-migrated appliance.
+# minutes depending on appliance hardware.
+#
+# ASSUMPTION: the bound below (60 retries x 10s = 10 minutes) is a judgement
+# call sized to comfortably cover a slow first-boot schema migration, not a
+# measurement of an actual worst-case appliance. What would replace it: the
+# observed wall-clock time for `php /var/www/shell migrate --interactive=0`
+# to complete on the slowest supported appliance hardware/disk, taken from a
+# real timed install.
 - name: LICENSE - Wait for the licence schema table to exist
   ansible.builtin.shell: |
     CONTAINER="sas_mysql.1.$(docker service ps -f 'name=sas_mysql.1' --filter desired-state=running sas_mysql -q --no-trunc | head -n1)"
@@ -360,7 +387,17 @@
 # play (and therefore the whole `migrate`/`init` run) so sas_version is never
 # advanced while the licence user/procedures are missing, and an operator
 # re-running with -v sees exactly which guard branch fired.
+#
+# Only the FIRST LINE of stderr is surfaced here, not the raw value: MariaDB
+# syntax errors quote the offending statement ("...near '...'"), and the
+# statement that can trip that is `CREATE USER ... IDENTIFIED BY
+# '${LICENSE_PASSWORD}'` above -- a raw stderr dump could in principle echo
+# the licence password into this log. Both guard branches' own diagnostics
+# (the `echo ... >&2; exit 1` lines above) are single-line and password-free,
+# so trimming to the first line loses no information from the branches this
+# task is meant to explain, while bounding what a MariaDB-generated error
+# (which could be multi-line and quote the statement) can expose.
 - name: LICENSE - Fail loudly if the licence user/procedure guard tripped
   ansible.builtin.fail:
-    msg: "{{ license_user_creation.stderr | default('LICENSE - Create the licence database user and stored procedures failed with rc=' + (license_user_creation.rc | default('unknown') | string) + ' and no captured stderr.') }}"
+    msg: "{{ (license_user_creation.stderr | default('LICENSE - Create the licence database user and stored procedures failed with rc=' + (license_user_creation.rc | default('unknown') | string) + ' and no captured stderr.')).split('\n')[0] }}"
   when: license_user_creation.rc | default(1) != 0

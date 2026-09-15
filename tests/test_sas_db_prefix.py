@@ -1,7 +1,7 @@
 """SAS_DB_PREFIX default handling.
 
 Gap: nothing ever set a value for SAS_DB_PREFIX on a fresh install, so
-license-init.sh refused to create the licence user at all (see
+license-init.sh refused to create the licence user at all (see the now-removed
 license-init.sh's table-existence check). SAS_DB_PREFIX_DEFAULT and
 apply_sas_db_prefix_default() are the fix; both `init()` and `migrate()`
 call the helper rather than duplicating this logic.

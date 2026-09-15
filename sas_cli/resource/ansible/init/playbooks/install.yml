@@ -121,13 +121,6 @@
   roles:
     - docker-stack
 
-- name: Install the license watcher
-  hosts: local
-  vars_files:
-    - vars/main.yml
-  roles:
-    - install-license-watcher
-
 - name: LetsEncrypt Certificates
   hosts: local
   vars_files:
@@ -141,3 +134,21 @@
     - vars/main.yml
   roles:
     - validate
+
+# Deliberately placed after LetsEncrypt/Validate, not right after "Deploy
+# Stacks": this role's own waits (mysql readiness, then the licence schema
+# poll -- see install-license-watcher/tasks/main.yml) can fail the play on a
+# slow first boot. Running it before letsencrypt-init/validate meant that
+# failure took the certificate and deployment validation down with it, so an
+# appliance that merely couldn't reach the licence schema in time ended up
+# with no TLS certificate either. Nothing is lost by moving it: license
+# activation itself (activate_during_init()) runs after the whole playbook
+# regardless, and by running here the role also gets validate's forced
+# console update, Docker restart and 3-minute settle behind it first, which
+# materially improves the odds ${SAS_DB_PREFIX}account already exists.
+- name: Install the license watcher
+  hosts: local
+  vars_files:
+    - vars/main.yml
+  roles:
+    - install-license-watcher
