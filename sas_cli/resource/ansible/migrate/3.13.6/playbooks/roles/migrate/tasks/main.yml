@@ -323,25 +323,51 @@
 # targeted `docker service update`, the same idiom the rest of this role
 # uses for the registry repoint above.
 #
-# KNOWN GAP, INTENTIONALLY LEFT UNDONE: publishing 127.0.0.1:3306 on mysql.
-# docker-stack-sas.yml's `ports:` entry uses a compose-file-only `host_ip`
-# key to bind the host-mode published port to localhost. That key has no
-# equivalent in `docker service update --publish-add` (nor in
-# `docker service create --publish`): verified against a live local Docker
-# Engine 29.8.0 swarm on 2026-09-15 -- both reject
+# PUBLISHING 127.0.0.1:3306 ON MYSQL: docker-stack-sas.yml's `ports:` entry
+# uses a compose-file-only `host_ip` key to bind the host-mode published
+# port to localhost. That key has no equivalent in
+# `docker service update --publish-add` (nor in `docker service create
+# --publish`): verified against a live local Docker Engine 29.8.0 swarm on
+# 2026-09-15 -- both reject
 # `published=3306,target=3306,protocol=tcp,mode=host,host_ip=127.0.0.1` with
 # "invalid field key: host_ip", and only `published`, `target`, `protocol`
 # and `mode` are accepted keys. This is a long-standing Docker Swarm
-# limitation (the swarmkit PortConfig message has no per-interface bind
-# field), not a flag-syntax mistake: Swarm-published ports always bind every
-# interface. Adding `--publish-add` here without `host_ip` would silently
-# expose MariaDB to the appliance's public IP, which is exactly the outcome
-# docker-stack-sas.yml's own comment calls "not fine". Rather than do that,
-# or invent an unrequested compensating control (a firewall rule), this task
-# is deliberately NOT added -- an upgraded appliance is left exactly as
-# exposed (i.e. not exposed) as it already was before this migration.
-# Publishing 3306 on upgraded appliances needs a decision from whoever owns
-# this requirement before it can be implemented.
+# limitation, not a flag-syntax mistake: Swarm-published ports always bind
+# every interface, on both the fresh-install and migrate paths alike --
+# docker-stack-sas.yml's own `host_ip: 127.0.0.1` is equally inert there
+# (see the comment on that file's `ports:` block).
+#
+# DECISION (escalated, made 2026-09-15): publish the port anyway, on both
+# paths, and restrict it with a host mitigation instead. This is a
+# mitigation, not a fix -- the port genuinely listens on every interface,
+# and safety rests entirely on that mitigation staying in place. See
+# files/sas-mysql-firewall.sh (copied from the init-path install-firewall
+# role) for the mechanism and its documented limits, applied by the tasks
+# below before the port is published, so there is no window where 3306 is
+# reachable without it already in place.
+
+- name: LICENSE - Install the sas_mysql firewall script
+  ansible.builtin.copy:
+    src: sas-mysql-firewall.sh
+    dest: /usr/local/bin/sas-mysql-firewall.sh
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: LICENSE - Install the sas_mysql firewall systemd unit
+  ansible.builtin.copy:
+    src: sas-mysql-firewall.service
+    dest: /etc/systemd/system/sas-mysql-firewall.service
+    owner: root
+    group: root
+    mode: '0644'
+
+- name: LICENSE - Enable and apply the sas_mysql firewall rule now
+  ansible.builtin.systemd_service:
+    name: sas-mysql-firewall
+    enabled: true
+    state: started
+    daemon_reload: true
 
 - name: LICENSE - List existing Docker secrets
   ansible.builtin.shell: "docker secret ls --format {% raw %}'{{.Name}}'{% endraw %}"
@@ -356,13 +382,14 @@
   no_log: "{{ not sas_debug_mode | default(false) }}"
   when: "'license-password-' + SECRET_VERSION not in license_existing_secrets.stdout_lines"
 
-- name: LICENSE - Attach the licence secret and env vars to sas_mysql
-  # One `docker service update` call, not two: sas_mysql runs a single
-  # replica, and each service update forces a rolling restart of it. Adding
-  # the secret and the env vars in separate calls would bounce the database
-  # twice for one logical change.
+- name: LICENSE - Attach the licence secret, env vars and published port to sas_mysql
+  # One `docker service update` call, not several: sas_mysql runs a single
+  # replica, and each service update forces a rolling restart of it.
+  # Publishing 3306 is only safe because the firewall rule above is already
+  # in place by the time this runs.
   ansible.builtin.shell: >
     docker service update
+    --publish-add published=3306,target=3306,protocol=tcp,mode=host
     --secret-add source=license-password-{{ SECRET_VERSION }},target=license-password-{{ SECRET_VERSION }}
     --env-add LICENSE_USER={{ LICENSE_USER }}
     --env-add LICENSE_PASSWORD_FILE=/run/secrets/license-password-{{ SECRET_VERSION }}
@@ -441,15 +468,34 @@
 # table-existence check is copied for the same reason license-init.sh has
 # it: SAS_DB_PREFIX may still be wrong, and CREATE PROCEDURE does not
 # validate the tables it references.
+#
+# LICENSE_PASSWORD is deliberately NOT a Jinja var here (unlike LICENSE_USER/
+# MYSQL_DATABASE/SAS_DB_PREFIX above): interpolating it into this shell
+# string would put the credential into Ansible's own command-arguments
+# logging on every migrate run. It is instead read inside the container from
+# /run/secrets/license-password-{{ SECRET_VERSION }} -- the same secret the
+# "Attach the licence secret and env vars to sas_mysql" task above already
+# attaches to sas_mysql, and which mysql itself reads via
+# LICENSE_PASSWORD_FILE for the exact same purpose. That task, and the wait
+# for sas_mysql to report Running afterwards, both run earlier in this file
+# than this task, so the file is guaranteed present by the time this task's
+# docker exec looks up the (then-current) sas_mysql container. If it is
+# somehow still missing or unreadable, this task takes the same
+# "create nothing, log why" branch as the table-existence check, rather than
+# creating a user with an empty password. no_log below is defence in depth
+# for the rest of this task's own arguments (the SQL text still names the
+# licence username and the procedure bodies) -- it is not what keeps the
+# password out of the log; not templating it in the first place is.
 - name: LICENSE - Create the licence database user and stored procedures
+  no_log: "{{ not sas_debug_mode | default(false) }}"
   ansible.builtin.shell: |
     set -e
     CONTAINER="sas_mysql.1.$(docker service ps -f 'name=sas_mysql.1' sas_mysql -q --no-trunc | head -n1)"
     docker exec -i "$CONTAINER" /bin/bash -s <<'INNER'
     set -e
     ROOT_PASSWORD_FILE="/run/secrets/root-password-{{ SECRET_VERSION }}"
+    LICENSE_PASSWORD_FILE="/run/secrets/license-password-{{ SECRET_VERSION }}"
     LICENSE_USER="{{ LICENSE_USER }}"
-    LICENSE_PASSWORD="{{ LICENSE_PASSWORD }}"
     MYSQL_DATABASE="{{ MYSQL_DATABASE }}"
     SAS_DB_PREFIX="{{ SAS_DB_PREFIX | default('') }}"
 
@@ -458,7 +504,10 @@
 
     if [ -z "$account_table_exists" ]; then
       echo "License user/procedures NOT created: table '${account_table}' does not exist in database '${MYSQL_DATABASE}' (SAS_DB_PREFIX='${SAS_DB_PREFIX}'). Check SAS_DB_PREFIX and re-run." >&2
+    elif [ ! -r "$LICENSE_PASSWORD_FILE" ]; then
+      echo "License user/procedures NOT created: '${LICENSE_PASSWORD_FILE}' is missing or unreadable inside the mysql container. Check that the license-password-{{ SECRET_VERSION }} secret is attached to sas_mysql and re-run." >&2
     else
+      LICENSE_PASSWORD="$(cat "$LICENSE_PASSWORD_FILE")"
       mariadb -u root -p"$(cat "$ROOT_PASSWORD_FILE")" --database="$MYSQL_DATABASE" <<SQL
     CREATE USER IF NOT EXISTS '${LICENSE_USER}'@'%' IDENTIFIED BY '${LICENSE_PASSWORD}';
 

@@ -100,13 +100,31 @@ services:
       # the swarm ingress mesh, which ignores the bind address and exposes the
       # port on every interface -- silently, and the opposite of the intent.
       #
-      # host_ip MUST be set for the bind to be localhost-only: with
-      # mode: host and no host_ip, Docker binds all interfaces, which on a
-      # public-IP appliance makes the database reachable from the internet.
-      # host_ip support under mode: host is version-dependent in Docker/
-      # Swarm -- this MUST be verified on a real swarm after deploy with
-      # `ss -lntp` (look for 127.0.0.1:3306, not 0.0.0.0:3306 or :::3306).
-      # If it still binds 0.0.0.0, the port has to be closed at the firewall.
+      # `host_ip: 127.0.0.1` below is INERT. Verified 2026-09-15 against a
+      # live local Docker Engine 29.8.0 swarm: neither `docker service create
+      # --publish` nor `docker service update --publish-add` accept a
+      # host_ip key at all ("invalid field key: host_ip"), and Swarm's
+      # PortConfig message has no per-interface bind field -- this is a
+      # compose-file-only key that `docker stack deploy` silently drops for
+      # swarm services, not something Swarm enforces. mode: host published
+      # ports always bind every interface; there is no Docker-level way to
+      # restrict the bind address. This key is left in place only as
+      # documentation of intent, not as a working control -- do not rely on
+      # it, and do not remove it without removing this comment too.
+      #
+      # The actual restriction is a host firewall rule, not Docker: an INPUT
+      # chain rule (NOT DOCKER-USER -- verified the same day, against the
+      # same swarm, that DOCKER-USER never sees this traffic at all for a
+      # mode: host port with the userland proxy enabled, which is this
+      # appliance's default per /etc/docker/daemon.json; docker-proxy accepts
+      # the connection locally before anything is forwarded to the
+      # container) dropping non-loopback sources on tcp/3306. It is
+      # installed and made to survive reboots by
+      # sas_cli/resource/ansible/init/playbooks/roles/install-firewall/tasks/main.yml
+      # (systemd unit sas-mysql-firewall.service, script
+      # files/sas-mysql-firewall.sh in that same role), and identically by
+      # the migrate role for appliances upgraded to this release
+      # (sas_cli/resource/ansible/migrate/3.13.6/playbooks/roles/migrate/tasks/main.yml).
       - target: 3306
         published: 3306
         protocol: tcp
